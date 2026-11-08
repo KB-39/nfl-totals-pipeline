@@ -15,13 +15,15 @@ def build_dataset():
     # Calculate the Target Variable
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
-    # Keep only relevant schedule columns
+    # Keep only relevant schedule columns (NOW INCLUDING 'total_line' as a benchmark)
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
         'home_team', 'away_team', 'home_score', 'away_score', 
-        config.TARGET_COL
+        'total_line', config.TARGET_COL
     ]
-    schedules = schedules[sched_cols]
+    # Keep whichever columns exist
+    existing_cols = [c for c in sched_cols if c in schedules.columns]
+    schedules = schedules[existing_cols]
 
     print(f"Fetching play-by-play data. Downloading year by year to prevent library crashes...")
     
@@ -30,7 +32,6 @@ def build_dataset():
     for year in config.DATA_YEARS:
         print(f" -> Downloading PBP for {year}...")
         try:
-            # We catch ANY error from the library here so it doesn't break the pipeline
             year_pbp = nfl.import_pbp_data([year])
             pbp_list.append(year_pbp)
         except Exception as e:
@@ -39,15 +40,12 @@ def build_dataset():
     if not pbp_list:
         raise ValueError("CRITICAL: Failed to download play-by-play data for ALL years.")
         
-    # Combine all successfully downloaded years
     pbp = pd.concat(pbp_list, ignore_index=True)
 
     # 3. Process Offensive Statistics
-    # Filter to valid offensive plays (run and pass)
     off_mask = (pbp['play_type'].isin(['pass', 'run'])) & (pbp['posteam'].notnull())
     pbp_off = pbp[off_mask].copy()
     
-    # Create a mask for early downs (1st and 2nd down)
     pbp_off['is_early_down'] = pbp_off['down'].isin([1.0, 2.0])
 
     print("Aggregating offensive and defensive statistics per game...")
@@ -59,7 +57,6 @@ def build_dataset():
         snaps = len(group)
         epa_per_play = group['epa'].mean()
         
-        # Calculate early down success rate
         early_downs = group[group['is_early_down']]
         if len(early_downs) > 0:
             early_down_success_rate = early_downs['success'].mean()
