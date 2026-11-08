@@ -23,10 +23,24 @@ def build_dataset():
     ]
     schedules = schedules[sched_cols]
 
-    print(f"Fetching play-by-play data for years: {config.DATA_YEARS}. This may take a few minutes...")
+    print(f"Fetching play-by-play data. Downloading year by year to prevent library crashes...")
     
-    # 2. Fetch Play-by-Play
-    pbp = nfl.import_pbp_data(config.DATA_YEARS)
+    # 2. Fetch Play-by-Play (Safely per year to avoid nfl_data_py NameError bug)
+    pbp_list = []
+    for year in config.DATA_YEARS:
+        print(f" -> Downloading PBP for {year}...")
+        try:
+            # We catch ANY error from the library here so it doesn't break the pipeline
+            year_pbp = nfl.import_pbp_data([year])
+            pbp_list.append(year_pbp)
+        except Exception as e:
+            print(f" -> WARNING: nfl_data_py failed on {year} data. Skipping this year. (Error: {e})")
+            
+    if not pbp_list:
+        raise ValueError("CRITICAL: Failed to download play-by-play data for ALL years.")
+        
+    # Combine all successfully downloaded years
+    pbp = pd.concat(pbp_list, ignore_index=True)
 
     # 3. Process Offensive Statistics
     # Filter to valid offensive plays (run and pass)
