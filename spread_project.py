@@ -6,24 +6,25 @@ from scipy.stats import norm
 import config
 
 def generate_spread_projections():
-    print("Generating Projected Scores, Spreads, and Win Probabilities...")
+    print("Generating QB-Adjusted Projected Scores, Spreads, and Win Probabilities...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
+    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     home_model_path = os.path.join(config.MODEL_DIR, 'home_score_model.pkl')
     away_model_path = os.path.join(config.MODEL_DIR, 'away_score_model.pkl')
 
     try:
         schedules = pd.read_csv(sched_path)
         stats = pd.read_csv(stats_path)
+        qb_stats = pd.read_csv(qb_path)
         with open(home_model_path, 'rb') as f:
             home_model = pickle.load(f)
         with open(away_model_path, 'rb') as f:
             away_model = pickle.load(f)
     except FileNotFoundError:
-        print("Required files not found. Ensure spread_model.py has been run.")
+        print("Required files not found. Ensure previous steps are complete.")
         return
 
-    # Upcoming unplayed games
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
         upcoming_games = schedules.tail(16).copy()
@@ -41,8 +42,8 @@ def generate_spread_projections():
     else:
         upcoming_games['wind'] = 0.0
 
-    # Team trailing stats
-    feature_cols = [
+    # Team Stats
+    team_features = [
         'off_epa_per_play', 'off_snaps', 
         'off_early_down_success_rate',
         'off_explosive_rate', 'off_redzone_td_rate',
@@ -54,18 +55,36 @@ def generate_spread_projections():
         team_data = team_data.sort_values(by='game_id')
         recent_games = team_data.tail(config.ROLLING_WINDOW)
         team_dict = {'team': team}
-        for col in feature_cols:
+        for col in team_features:
             team_dict[f'rolling_{col}'] = recent_games[col].mean()
         current_team_stats.append(team_dict)
-        
     current_df = pd.DataFrame(current_team_stats)
 
-    # Merge features
+    # QB Stats
+    REPLACEMENT_QB_EPA = -0.10
+    qb_rolling_ratings = {}
+    for qb, qb_data in qb_stats.groupby('starter_qb'):
+        recent_qb = qb_data.sort_values(by='game_id').tail(10)
+        qb_rolling_ratings[qb] = recent_qb['starter_epa'].mean()
+
+    team_latest_starter = {}
+    for team, group in qb_stats.groupby('team'):
+        last_game = group.sort_values(by='game_id').iloc[-1]
+        team_latest_starter[team] = last_game['starter_qb']
+
+    current_df['starter_qb'] = current_df['team'].map(team_latest_starter)
+    current_df['rolling_qb_epa'] = current_df['starter_qb'].map(qb_rolling_ratings).fillna(REPLACEMENT_QB_EPA)
+
+    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
+
+    # Merge
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={f"rolling_{c}": f"home_rolling_{c}" for c in feature_cols})
+    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'starter_qb': 'home_starter_qb'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={f"rolling_{c}": f"away_rolling_{c}" for c in feature_cols})
+    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'starter_qb': 'away_starter_qb'})
 
     rolling_model_features = [
         col for col in proj_data.columns 
@@ -74,19 +93,15 @@ def generate_spread_projections():
     model_features = rolling_model_features + ['is_dome', 'wind']
     X_proj = proj_data[model_features]
 
-    # Predict Individual Scores
+    # Score & Spread Predictions
     proj_data['proj_home_score'] = home_model.predict(X_proj)
     proj_data['proj_away_score'] = away_model.predict(X_proj)
-    
-    # Calculate Expected Point Differential (Margin = Home - Away)
     proj_data['proj_margin'] = proj_data['proj_home_score'] - proj_data['proj_away_score']
 
-    # Win Probability (Standard deviation of NFL point differential is ~13.8)
     SPREAD_STD = 13.8
     proj_data['home_win_prob'] = norm.cdf(proj_data['proj_margin'], loc=0, scale=SPREAD_STD)
     proj_data['away_win_prob'] = 1 - proj_data['home_win_prob']
 
-    # Identify Projected Winner
     proj_data['projected_winner'] = np.where(
         proj_data['proj_margin'] >= 0, 
         proj_data['home_team'], 
@@ -98,8 +113,6 @@ def generate_spread_projections():
         proj_data['away_win_prob']
     )
 
-    # Compare against Market Spread (if available)
-    # nflfastR spread_line: Positive = Home Favored, Negative = Away Favored
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         proj_data['spread_diff'] = proj_data['proj_margin'] - proj_data['spread_line']
@@ -107,31 +120,26 @@ def generate_spread_projections():
         proj_data['spread_line'] = np.nan
         proj_data['spread_diff'] = np.nan
 
-    # Save to CSV
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
 
     # Generate Markdown Report
     report_path = os.path.join(config.REPORTS_DIR, 'spread_signals.md')
-    
-    report_content = "# Projected Scores, Spreads & Win Probabilities\n\n"
-    report_content += "Purely mathematical projected scores and point differentials generated by independent Ridge regression models.\n\n"
-    report_content += "| Week | Matchup | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
+    report_content = "# Projected Scores, Spreads & Win Probabilities (QB-Adjusted)\n\n"
+    report_content += "Projected scores and margins factoring in Starting QB Trailing EPA, Team Efficiency, Domes & Wind.\n\n"
+    report_content += "| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
     report_content += "|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|\n"
 
-    # Sort chronologically by week, then by win probability
     proj_data = proj_data.sort_values(by=['week', 'win_probability'], ascending=[True, False])
 
     for index, row in proj_data.iterrows():
         week_val = int(row['week']) if pd.notnull(row['week']) else 0
-        matchup = f"{row['away_team']} @ {row['home_team']}"
+        matchup = f"{row['away_team']} ({row['away_starter_qb']}) @ {row['home_team']} ({row['home_starter_qb']})"
         
         proj_score = f"{row['away_team']} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {row['home_team']}"
         winner = f"**{row['projected_winner']}**"
         win_prob = f"{row['win_probability'] * 100:.1f}%"
 
-        # Format Spreads
-        # Home spread notation
         m_margin = row['proj_margin']
         model_spread = f"{row['home_team']} {m_margin:+.1f}"
 
@@ -140,7 +148,6 @@ def generate_spread_projections():
             mkt_spread = f"{row['home_team']} {mkt_margin:+.1f}"
             diff = row['spread_diff']
 
-            # Flag edges >= 2.0 points
             if diff >= 2.0:
                 edge = f"**{row['home_team']} {diff:+.1f}**"
             elif diff <= -2.0:
@@ -156,7 +163,7 @@ def generate_spread_projections():
     with open(report_path, 'w') as f:
         f.write(report_content)
 
-    print(f"Spread projections generated: {report_path}")
+    print(f"QB-adjusted spread projections written: {report_path}")
 
 if __name__ == "__main__":
     generate_spread_projections()
