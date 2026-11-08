@@ -1,5 +1,6 @@
 import nfl_data_py as nfl
 import pandas as pd
+import numpy as np
 import os
 import config
 
@@ -12,22 +13,20 @@ def build_dataset():
     # Filter to Regular Season and Postseason
     schedules = schedules[schedules['game_type'].isin(['REG', 'POST'])].copy()
     
-    # Calculate the Target Variable
+    # Calculate Target Variable
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
-    # Keep only relevant schedule columns (NOW INCLUDING 'total_line' as a benchmark)
+    # Retain schedule columns including Stadium/Weather & Market Benchmark
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
         'home_team', 'away_team', 'home_score', 'away_score', 
-        'total_line', config.TARGET_COL
+        'roof', 'wind', 'total_line', config.TARGET_COL
     ]
-    # Keep whichever columns exist
     existing_cols = [c for c in sched_cols if c in schedules.columns]
     schedules = schedules[existing_cols]
 
-    print(f"Fetching play-by-play data. Downloading year by year to prevent library crashes...")
+    print("Fetching play-by-play data year by year...")
     
-    # 2. Fetch Play-by-Play (Safely per year to avoid nfl_data_py NameError bug)
     pbp_list = []
     for year in config.DATA_YEARS:
         print(f" -> Downloading PBP for {year}...")
@@ -35,7 +34,7 @@ def build_dataset():
             year_pbp = nfl.import_pbp_data([year])
             pbp_list.append(year_pbp)
         except Exception as e:
-            print(f" -> WARNING: nfl_data_py failed on {year} data. Skipping this year. (Error: {e})")
+            print(f" -> WARNING: Skipping {year} due to download error: {e}")
             
     if not pbp_list:
         raise ValueError("CRITICAL: Failed to download play-by-play data for ALL years.")
@@ -47,8 +46,10 @@ def build_dataset():
     pbp_off = pbp[off_mask].copy()
     
     pbp_off['is_early_down'] = pbp_off['down'].isin([1.0, 2.0])
+    pbp_off['is_explosive'] = (pbp_off['yards_gained'] >= 20).astype(int)
+    pbp_off['in_redzone'] = pbp_off['yardline_100'] <= 20
 
-    print("Aggregating offensive and defensive statistics per game...")
+    print("Aggregating advanced metrics (EPA, Explosive Plays, Red Zone TD Rate)...")
     
     game_stats = []
     grouped_off = pbp_off.groupby(['game_id', 'posteam'])
@@ -56,24 +57,29 @@ def build_dataset():
     for (game_id, team), group in grouped_off:
         snaps = len(group)
         epa_per_play = group['epa'].mean()
+        explosive_rate = group['is_explosive'].mean()
         
+        # Early down success rate
         early_downs = group[group['is_early_down']]
-        if len(early_downs) > 0:
-            early_down_success_rate = early_downs['success'].mean()
-        else:
-            early_down_success_rate = 0.0
+        early_down_success_rate = early_downs['success'].mean() if len(early_downs) > 0 else 0.0
+        
+        # Red zone TD rate (touchdowns scored on redzone plays)
+        rz_plays = group[group['in_redzone']]
+        rz_td_rate = rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
             
         game_stats.append({
             'game_id': game_id,
             'team': team,
             'off_epa_per_play': epa_per_play,
             'off_snaps': snaps,
-            'off_early_down_success_rate': early_down_success_rate
+            'off_early_down_success_rate': early_down_success_rate,
+            'off_explosive_rate': explosive_rate,
+            'off_redzone_td_rate': rz_td_rate
         })
         
     team_stats_df = pd.DataFrame(game_stats)
 
-    # 4. Process Defensive Statistics
+    # 4. Defensive EPA
     def_mask = (pbp['play_type'].isin(['pass', 'run'])) & (pbp['defteam'].notnull())
     pbp_def = pbp[def_mask].copy()
     
@@ -81,12 +87,10 @@ def build_dataset():
     grouped_def = pbp_def.groupby(['game_id', 'defteam'])
     
     for (game_id, team), group in grouped_def:
-        def_epa_per_play = group['epa'].mean()
-        
         def_game_stats.append({
             'game_id': game_id,
             'team': team,
-            'def_epa_per_play': def_epa_per_play
+            'def_epa_per_play': group['epa'].mean()
         })
         
     def_stats_df = pd.DataFrame(def_game_stats)
@@ -101,9 +105,7 @@ def build_dataset():
     full_team_stats.to_csv(stats_path, index=False)
     schedules.to_csv(sched_path, index=False)
     
-    print(f"Data successfully saved to {config.DATA_DIR}/:")
-    print(f" - {stats_path}")
-    print(f" - {sched_path}")
+    print(f"Data saved successfully to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
