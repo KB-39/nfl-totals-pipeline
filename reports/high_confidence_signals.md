@@ -1,323 +1,150 @@
-# Mathematical Extreme Signals
+# Market Consensus vs. Model Fair Total
 
-Filtering purely mathematical projections with threshold probabilities >= 55.00000000000001%
+Comparing the Model's purely mathematical projections against the Market Consensus line.
 
-| Week | Matchup | Model Fair Total | Extreme Threshold | Mathematical Probability |
-|:---:|---------|:----------------:|:-----------------:|:------------------------:|
-| Week 9 | HOU @ LAC | 40.58 | Under 49.5 | 74.6% |
-| Week 9 | DET @ MIA | 48.72 | Over 41.5 | 70.4% |
-| Week 9 | CIN @ ATL | 43.98 | Under 49.5 | 65.9% |
-| Week 9 | LA @ WAS | 46.66 | Over 41.5 | 64.9% |
-| Week 9 | BUF @ MIN | 46.51 | Over 41.5 | 64.5% |
-| Week 9 | HOU @ LAC | 40.58 | Under 45.5 | 64.2% |
-| Week 9 | DEN @ CAR | 44.99 | Under 49.5 | 63.1% |
-| Week 9 | CLE @ NO | 45.94 | Over 41.5 | 62.9% |
-| Week 9 | TB @ CHI | 45.07 | Under 49.5 | 62.9% |
-| Week 9 | GB @ NE | 45.93 | Over 41.5 | 62.8% |
-| Week 9 | LV @ SF | 45.87 | Over 41.5 | 62.7% |
-| Week 9 | NYG @ PHI | 45.14 | Under 49.5 | 62.6% |
-| Week 9 | NYJ @ KC | 45.70 | Over 41.5 | 62.2% |
-| Week 9 | DAL @ IND | 45.38 | Under 49.5 | 62.0% |
-| Week 9 | ARI @ SEA | 45.61 | Over 41.5 | 62.0% |
-| Week 9 | ARI @ SEA | 45.61 | Under 49.5 | 61.3% |
-| Week 9 | DAL @ IND | 45.38 | Over 41.5 | 61.3% |
-| Week 9 | NYJ @ KC | 45.70 | Under 49.5 | 61.1% |
-| Week 9 | NYG @ PHI | 45.14 | Over 41.5 | 60.6% |
-| Week 9 | LV @ SF | 45.87 | Under 49.5 | 60.6% |
-| Week 9 | GB @ NE | 45.93 | Under 49.5 | 60.4% |
-| Week 9 | TB @ CHI | 45.07 | Over 41.5 | 60.4% |
-| Week 9 | CLE @ NO | 45.94 | Under 49.5 | 60.4% |
-| Week 9 | DEN @ CAR | 44.99 | Over 41.5 | 60.2% |
-| Week 9 | DET @ MIA | 48.72 | Over 45.5 | 59.4% |
-| Week 9 | BUF @ MIN | 46.51 | Under 49.5 | 58.8% |
-| Week 9 | LA @ WAS | 46.66 | Under 49.5 | 58.3% |
-| Week 9 | CIN @ ATL | 43.98 | Over 41.5 | 57.3% |
-| Week 10 | LAC @ BAL | 40.53 | Under 49.5 | 74.7% |
-| Week 10 | MIA @ IND | 41.73 | Under 49.5 | 71.8% |
-| Week 10 | SF @ DAL | 49.08 | Over 41.5 | 71.3% |
-| Week 10 | KC @ ATL | 42.29 | Under 49.5 | 70.3% |
-| Week 10 | HOU @ CLE | 42.53 | Under 49.5 | 69.7% |
-| Week 10 | CAR @ NO | 47.72 | Over 41.5 | 67.8% |
-| Week 10 | WAS @ NYG | 47.61 | Over 41.5 | 67.5% |
-| Week 10 | MIN @ GB | 43.84 | Under 49.5 | 66.2% |
-| Week 10 | BUF @ NYJ | 47.15 | Over 41.5 | 66.2% |
-| Week 10 | JAX @ TEN | 44.07 | Under 49.5 | 65.6% |
-| Week 10 | NE @ DET | 46.92 | Over 41.5 | 65.6% |
-| Week 10 | LA @ ARI | 46.79 | Over 41.5 | 65.2% |
-| Week 10 | LAC @ BAL | 40.53 | Under 45.5 | 64.3% |
-| Week 10 | SEA @ LV | 46.20 | Over 41.5 | 63.6% |
-| Week 10 | PIT @ CIN | 44.85 | Under 49.5 | 63.5% |
-| Week 10 | MIA @ IND | 41.73 | Under 45.5 | 61.0% |
-| Week 10 | SF @ DAL | 49.08 | Over 45.5 | 60.5% |
-| Week 10 | PIT @ CIN | 44.85 | Over 41.5 | 59.8% |
-| Week 10 | SEA @ LV | 46.20 | Under 49.5 | 59.7% |
-| Week 10 | KC @ ATL | 42.29 | Under 45.5 | 59.4% |
-| Week 10 | HOU @ CLE | 42.53 | Under 45.5 | 58.7% |
-| Week 10 | LA @ ARI | 46.79 | Under 49.5 | 58.0% |
-| Week 10 | NE @ DET | 46.92 | Under 49.5 | 57.6% |
-| Week 10 | JAX @ TEN | 44.07 | Over 41.5 | 57.5% |
-| Week 10 | BUF @ NYJ | 47.15 | Under 49.5 | 56.9% |
-| Week 10 | MIN @ GB | 43.84 | Over 41.5 | 56.9% |
-| Week 10 | CAR @ NO | 47.72 | Over 45.5 | 56.5% |
-| Week 10 | WAS @ NYG | 47.61 | Over 45.5 | 56.2% |
-| Week 10 | WAS @ NYG | 47.61 | Under 49.5 | 55.6% |
-| Week 10 | CAR @ NO | 47.72 | Under 49.5 | 55.2% |
-| Week 11 | NYJ @ LAC | 41.04 | Under 49.5 | 73.5% |
-| Week 11 | MIN @ SF | 42.70 | Under 49.5 | 69.3% |
-| Week 11 | JAX @ NYG | 48.06 | Over 41.5 | 68.7% |
-| Week 11 | MIA @ BUF | 47.19 | Over 41.5 | 66.3% |
-| Week 11 | CIN @ WAS | 47.09 | Over 41.5 | 66.0% |
-| Week 11 | ARI @ KC | 46.72 | Over 41.5 | 65.0% |
-| Week 11 | PIT @ PHI | 44.31 | Under 49.5 | 65.0% |
-| Week 11 | TEN @ DAL | 46.58 | Over 41.5 | 64.7% |
-| Week 11 | LV @ DEN | 46.53 | Over 41.5 | 64.5% |
-| Week 11 | NO @ CHI | 46.30 | Over 41.5 | 63.9% |
-| Week 11 | TB @ DET | 44.84 | Under 49.5 | 63.5% |
-| Week 11 | NYJ @ LAC | 41.04 | Under 45.5 | 62.9% |
-| Week 11 | BAL @ CAR | 45.78 | Over 41.5 | 62.4% |
-| Week 11 | IND @ HOU | 45.41 | Under 49.5 | 61.9% |
-| Week 11 | IND @ HOU | 45.41 | Over 41.5 | 61.4% |
-| Week 11 | BAL @ CAR | 45.78 | Under 49.5 | 60.9% |
-| Week 11 | TB @ DET | 44.84 | Over 41.5 | 59.8% |
-| Week 11 | NO @ CHI | 46.30 | Under 49.5 | 59.4% |
-| Week 11 | LV @ DEN | 46.53 | Under 49.5 | 58.7% |
-| Week 11 | TEN @ DAL | 46.58 | Under 49.5 | 58.6% |
-| Week 11 | PIT @ PHI | 44.31 | Over 41.5 | 58.2% |
-| Week 11 | MIN @ SF | 42.70 | Under 45.5 | 58.2% |
-| Week 11 | ARI @ KC | 46.72 | Under 49.5 | 58.2% |
-| Week 11 | JAX @ NYG | 48.06 | Over 45.5 | 57.5% |
-| Week 11 | CIN @ WAS | 47.09 | Under 49.5 | 57.1% |
-| Week 11 | MIA @ BUF | 47.19 | Under 49.5 | 56.8% |
-| Week 12 | NE @ LAC | 41.47 | Under 49.5 | 72.4% |
-| Week 12 | KC @ BUF | 48.76 | Over 41.5 | 70.5% |
-| Week 12 | CHI @ DET | 48.70 | Over 41.5 | 70.3% |
-| Week 12 | ATL @ MIN | 42.92 | Under 49.5 | 68.7% |
-| Week 12 | DEN @ PIT | 43.29 | Under 49.5 | 67.7% |
-| Week 12 | LV @ CLE | 43.31 | Under 49.5 | 67.7% |
-| Week 12 | GB @ LA | 43.42 | Under 49.5 | 67.4% |
-| Week 12 | NYG @ IND | 43.91 | Under 49.5 | 66.1% |
-| Week 12 | CAR @ TB | 43.95 | Under 49.5 | 66.0% |
-| Week 12 | PHI @ DAL | 46.51 | Over 41.5 | 64.5% |
-| Week 12 | SEA @ SF | 44.56 | Under 49.5 | 64.3% |
-| Week 12 | NO @ CIN | 44.89 | Under 49.5 | 63.3% |
-| Week 12 | BAL @ HOU | 44.97 | Under 49.5 | 63.1% |
-| Week 12 | NYJ @ MIA | 45.71 | Over 41.5 | 62.2% |
-| Week 12 | TEN @ JAX | 45.69 | Over 41.5 | 62.2% |
-| Week 12 | WAS @ ARI | 45.62 | Over 41.5 | 62.0% |
-| Week 12 | NE @ LAC | 41.47 | Under 45.5 | 61.7% |
-| Week 12 | WAS @ ARI | 45.62 | Under 49.5 | 61.3% |
-| Week 12 | TEN @ JAX | 45.69 | Under 49.5 | 61.1% |
-| Week 12 | NYJ @ MIA | 45.71 | Under 49.5 | 61.1% |
-| Week 12 | BAL @ HOU | 44.97 | Over 41.5 | 60.1% |
-| Week 12 | NO @ CIN | 44.89 | Over 41.5 | 59.9% |
-| Week 12 | KC @ BUF | 48.76 | Over 45.5 | 59.5% |
-| Week 12 | CHI @ DET | 48.70 | Over 45.5 | 59.4% |
-| Week 12 | SEA @ SF | 44.56 | Over 41.5 | 59.0% |
-| Week 12 | PHI @ DAL | 46.51 | Under 49.5 | 58.8% |
-| Week 12 | ATL @ MIN | 42.92 | Under 45.5 | 57.6% |
-| Week 12 | CAR @ TB | 43.95 | Over 41.5 | 57.2% |
-| Week 12 | NYG @ IND | 43.91 | Over 41.5 | 57.1% |
-| Week 12 | DEN @ PIT | 43.29 | Under 45.5 | 56.5% |
-| Week 12 | LV @ CLE | 43.31 | Under 45.5 | 56.4% |
-| Week 12 | GB @ LA | 43.42 | Under 45.5 | 56.1% |
-| Week 12 | GB @ LA | 43.42 | Over 41.5 | 55.7% |
-| Week 12 | LV @ CLE | 43.31 | Over 41.5 | 55.4% |
-| Week 12 | DEN @ PIT | 43.29 | Over 41.5 | 55.3% |
-| Week 13 | LAC @ TB | 39.96 | Under 49.5 | 76.0% |
-| Week 13 | BUF @ NE | 48.74 | Over 41.5 | 70.4% |
-| Week 13 | SF @ NYG | 48.50 | Over 41.5 | 69.8% |
-| Week 13 | WAS @ TEN | 43.61 | Under 49.5 | 66.9% |
-| Week 13 | PHI @ ARI | 43.93 | Under 49.5 | 66.0% |
-| Week 13 | KC @ LA | 43.96 | Under 49.5 | 65.9% |
-| Week 13 | JAX @ CHI | 47.03 | Over 41.5 | 65.9% |
-| Week 13 | LAC @ TB | 39.96 | Under 45.5 | 65.9% |
-| Week 13 | MIA @ DEN | 44.41 | Under 49.5 | 64.7% |
-| Week 13 | CIN @ CLE | 44.45 | Under 49.5 | 64.6% |
-| Week 13 | DAL @ SEA | 46.44 | Over 41.5 | 64.3% |
-| Week 13 | HOU @ PIT | 44.71 | Under 49.5 | 63.9% |
-| Week 13 | GB @ NO | 46.20 | Over 41.5 | 63.6% |
-| Week 13 | CAR @ MIN | 45.21 | Under 49.5 | 62.5% |
-| Week 13 | DET @ ATL | 45.54 | Over 41.5 | 61.8% |
-| Week 13 | DET @ ATL | 45.54 | Under 49.5 | 61.5% |
-| Week 13 | CAR @ MIN | 45.21 | Over 41.5 | 60.8% |
-| Week 13 | GB @ NO | 46.20 | Under 49.5 | 59.7% |
-| Week 13 | BUF @ NE | 48.74 | Over 45.5 | 59.5% |
-| Week 13 | HOU @ PIT | 44.71 | Over 41.5 | 59.4% |
-| Week 13 | DAL @ SEA | 46.44 | Under 49.5 | 59.0% |
-| Week 13 | SF @ NYG | 48.50 | Over 45.5 | 58.8% |
-| Week 13 | CIN @ CLE | 44.45 | Over 41.5 | 58.7% |
-| Week 13 | MIA @ DEN | 44.41 | Over 41.5 | 58.5% |
-| Week 13 | JAX @ CHI | 47.03 | Under 49.5 | 57.2% |
-| Week 13 | KC @ LA | 43.96 | Over 41.5 | 57.2% |
-| Week 13 | PHI @ ARI | 43.93 | Over 41.5 | 57.1% |
-| Week 13 | WAS @ TEN | 43.61 | Over 41.5 | 56.2% |
-| Week 13 | WAS @ TEN | 43.61 | Under 45.5 | 55.6% |
-| Week 14 | ATL @ CLE | 41.46 | Under 49.5 | 72.4% |
-| Week 14 | TB @ BAL | 42.12 | Under 49.5 | 70.8% |
-| Week 14 | BUF @ GB | 48.74 | Over 41.5 | 70.4% |
-| Week 14 | CHI @ MIA | 47.93 | Over 41.5 | 68.3% |
-| Week 14 | DEN @ NYJ | 43.22 | Under 49.5 | 67.9% |
-| Week 14 | MIN @ NE | 43.84 | Under 49.5 | 66.2% |
-| Week 14 | LAC @ LV | 43.95 | Under 49.5 | 66.0% |
-| Week 14 | PIT @ JAX | 46.99 | Over 41.5 | 65.8% |
-| Week 14 | IND @ PHI | 44.11 | Under 49.5 | 65.5% |
-| Week 14 | LA @ SF | 46.58 | Over 41.5 | 64.7% |
-| Week 14 | NO @ CAR | 46.46 | Over 41.5 | 64.3% |
-| Week 14 | TEN @ DET | 44.73 | Under 49.5 | 63.8% |
-| Week 14 | NYG @ SEA | 44.97 | Under 49.5 | 63.1% |
-| Week 14 | KC @ CIN | 45.07 | Under 49.5 | 62.8% |
-| Week 14 | HOU @ WAS | 45.17 | Under 49.5 | 62.6% |
-| Week 14 | ATL @ CLE | 41.46 | Under 45.5 | 61.8% |
-| Week 14 | HOU @ WAS | 45.17 | Over 41.5 | 60.7% |
-| Week 14 | KC @ CIN | 45.07 | Over 41.5 | 60.4% |
-| Week 14 | NYG @ SEA | 44.97 | Over 41.5 | 60.2% |
-| Week 14 | TB @ BAL | 42.12 | Under 45.5 | 59.9% |
-| Week 14 | BUF @ GB | 48.74 | Over 45.5 | 59.5% |
-| Week 14 | TEN @ DET | 44.73 | Over 41.5 | 59.5% |
-| Week 14 | NO @ CAR | 46.46 | Under 49.5 | 58.9% |
-| Week 14 | LA @ SF | 46.58 | Under 49.5 | 58.6% |
-| Week 14 | IND @ PHI | 44.11 | Over 41.5 | 57.7% |
-| Week 14 | PIT @ JAX | 46.99 | Under 49.5 | 57.4% |
-| Week 14 | LAC @ LV | 43.95 | Over 41.5 | 57.2% |
-| Week 14 | CHI @ MIA | 47.93 | Over 45.5 | 57.1% |
-| Week 14 | MIN @ NE | 43.84 | Over 41.5 | 56.9% |
-| Week 14 | DEN @ NYJ | 43.22 | Under 45.5 | 56.7% |
-| Week 14 | DEN @ NYJ | 43.22 | Over 41.5 | 55.1% |
-| Week 15 | CHI @ BUF | 51.21 | Over 41.5 | 76.4% |
-| Week 15 | SF @ LAC | 41.79 | Under 49.5 | 71.6% |
-| Week 15 | CIN @ CAR | 48.33 | Over 41.5 | 69.4% |
-| Week 15 | NO @ TB | 42.79 | Under 49.5 | 69.0% |
-| Week 15 | IND @ TEN | 43.09 | Under 49.5 | 68.2% |
-| Week 15 | DET @ MIN | 47.48 | Over 41.5 | 67.1% |
-| Week 15 | SEA @ PHI | 43.78 | Under 49.5 | 66.4% |
-| Week 15 | CHI @ BUF | 51.21 | Over 45.5 | 66.4% |
-| Week 15 | BAL @ PIT | 44.08 | Under 49.5 | 65.6% |
-| Week 15 | ATL @ WAS | 44.09 | Under 49.5 | 65.6% |
-| Week 15 | CLE @ NYG | 46.71 | Over 41.5 | 65.0% |
-| Week 15 | JAX @ HOU | 46.38 | Over 41.5 | 64.1% |
-| Week 15 | NE @ KC | 46.14 | Over 41.5 | 63.4% |
-| Week 15 | MIA @ GB | 44.89 | Under 49.5 | 63.4% |
-| Week 15 | DAL @ LA | 46.04 | Over 41.5 | 63.2% |
-| Week 15 | NYJ @ ARI | 45.76 | Over 41.5 | 62.4% |
-| Week 15 | DEN @ LV | 45.30 | Under 49.5 | 62.2% |
-| Week 15 | DEN @ LV | 45.30 | Over 41.5 | 61.1% |
-| Week 15 | NYJ @ ARI | 45.76 | Under 49.5 | 60.9% |
-| Week 15 | SF @ LAC | 41.79 | Under 45.5 | 60.8% |
-| Week 15 | DAL @ LA | 46.04 | Under 49.5 | 60.1% |
-| Week 15 | MIA @ GB | 44.89 | Over 41.5 | 59.9% |
-| Week 15 | NE @ KC | 46.14 | Under 49.5 | 59.8% |
-| Week 15 | JAX @ HOU | 46.38 | Under 49.5 | 59.1% |
-| Week 15 | CIN @ CAR | 48.33 | Over 45.5 | 58.3% |
-| Week 15 | CLE @ NYG | 46.71 | Under 49.5 | 58.2% |
-| Week 15 | NO @ TB | 42.79 | Under 45.5 | 58.0% |
-| Week 15 | ATL @ WAS | 44.09 | Over 41.5 | 57.6% |
-| Week 15 | BAL @ PIT | 44.08 | Over 41.5 | 57.6% |
-| Week 15 | IND @ TEN | 43.09 | Under 45.5 | 57.1% |
-| Week 15 | SEA @ PHI | 43.78 | Over 41.5 | 56.7% |
-| Week 15 | DET @ MIN | 47.48 | Under 49.5 | 56.0% |
-| Week 15 | DET @ MIN | 47.48 | Over 45.5 | 55.8% |
-| Week 15 | SEA @ PHI | 43.78 | Under 45.5 | 55.1% |
-| Week 15 | CHI @ BUF | 51.21 | Over 49.5 | 55.0% |
-| Week 16 | TB @ ATL | 40.88 | Under 49.5 | 73.8% |
-| Week 16 | JAX @ DAL | 48.65 | Over 41.5 | 70.2% |
-| Week 16 | LAC @ MIA | 42.48 | Under 49.5 | 69.9% |
-| Week 16 | CLE @ BAL | 42.73 | Under 49.5 | 69.2% |
-| Week 16 | BUF @ DEN | 48.26 | Over 41.5 | 69.2% |
-| Week 16 | ARI @ NO | 47.99 | Over 41.5 | 68.5% |
-| Week 16 | NYG @ DET | 46.86 | Over 41.5 | 65.5% |
-| Week 16 | HOU @ PHI | 44.30 | Under 49.5 | 65.0% |
-| Week 16 | WAS @ MIN | 44.33 | Under 49.5 | 64.9% |
-| Week 16 | SF @ KC | 46.45 | Over 41.5 | 64.3% |
-| Week 16 | TB @ ATL | 40.88 | Under 45.5 | 63.4% |
-| Week 16 | CIN @ IND | 44.99 | Under 49.5 | 63.1% |
-| Week 16 | GB @ CHI | 45.95 | Over 41.5 | 62.9% |
-| Week 16 | CAR @ PIT | 45.92 | Over 41.5 | 62.8% |
-| Week 16 | LA @ SEA | 45.62 | Over 41.5 | 62.0% |
-| Week 16 | TEN @ LV | 45.43 | Under 49.5 | 61.8% |
-| Week 16 | NE @ NYJ | 45.54 | Over 41.5 | 61.8% |
-| Week 16 | NE @ NYJ | 45.54 | Under 49.5 | 61.5% |
-| Week 16 | TEN @ LV | 45.43 | Over 41.5 | 61.5% |
-| Week 16 | LA @ SEA | 45.62 | Under 49.5 | 61.3% |
-| Week 16 | CAR @ PIT | 45.92 | Under 49.5 | 60.5% |
-| Week 16 | GB @ CHI | 45.95 | Under 49.5 | 60.4% |
-| Week 16 | CIN @ IND | 44.99 | Over 41.5 | 60.2% |
-| Week 16 | JAX @ DAL | 48.65 | Over 45.5 | 59.2% |
-| Week 16 | SF @ KC | 46.45 | Under 49.5 | 58.9% |
-| Week 16 | LAC @ MIA | 42.48 | Under 45.5 | 58.9% |
-| Week 16 | WAS @ MIN | 44.33 | Over 41.5 | 58.3% |
-| Week 16 | HOU @ PHI | 44.30 | Over 41.5 | 58.2% |
-| Week 16 | CLE @ BAL | 42.73 | Under 45.5 | 58.1% |
-| Week 16 | BUF @ DEN | 48.26 | Over 45.5 | 58.1% |
-| Week 16 | NYG @ DET | 46.86 | Under 49.5 | 57.7% |
-| Week 16 | ARI @ NO | 47.99 | Over 45.5 | 57.3% |
-| Week 17 | KC @ LAC | 40.81 | Under 49.5 | 74.0% |
-| Week 17 | DET @ CHI | 49.73 | Over 41.5 | 72.9% |
-| Week 17 | NO @ ATL | 42.11 | Under 49.5 | 70.8% |
-| Week 17 | MIN @ NYJ | 42.25 | Under 49.5 | 70.4% |
-| Week 17 | NYG @ DAL | 48.71 | Over 41.5 | 70.3% |
-| Week 17 | IND @ CLE | 42.34 | Under 49.5 | 70.2% |
-| Week 17 | BUF @ MIA | 47.75 | Over 41.5 | 67.8% |
-| Week 17 | PIT @ TEN | 43.30 | Under 49.5 | 67.7% |
-| Week 17 | WAS @ JAX | 47.31 | Over 41.5 | 66.6% |
-| Week 17 | PHI @ SF | 43.73 | Under 49.5 | 66.5% |
-| Week 17 | BAL @ CIN | 44.21 | Under 49.5 | 65.2% |
-| Week 17 | LA @ TB | 44.23 | Under 49.5 | 65.2% |
-| Week 17 | HOU @ GB | 46.23 | Over 41.5 | 63.7% |
-| Week 17 | DEN @ NE | 44.81 | Under 49.5 | 63.6% |
-| Week 17 | KC @ LAC | 40.81 | Under 45.5 | 63.6% |
-| Week 17 | LV @ ARI | 46.07 | Over 41.5 | 63.2% |
-| Week 17 | SEA @ CAR | 45.89 | Over 41.5 | 62.7% |
-| Week 17 | DET @ CHI | 49.73 | Over 45.5 | 62.3% |
-| Week 17 | SEA @ CAR | 45.89 | Under 49.5 | 60.6% |
-| Week 17 | LV @ ARI | 46.07 | Under 49.5 | 60.0% |
-| Week 17 | NO @ ATL | 42.11 | Under 45.5 | 59.9% |
-| Week 17 | DEN @ NE | 44.81 | Over 41.5 | 59.7% |
-| Week 17 | HOU @ GB | 46.23 | Under 49.5 | 59.6% |
-| Week 17 | MIN @ NYJ | 42.25 | Under 45.5 | 59.5% |
-| Week 17 | NYG @ DAL | 48.71 | Over 45.5 | 59.4% |
-| Week 17 | IND @ CLE | 42.34 | Under 45.5 | 59.2% |
-| Week 17 | LA @ TB | 44.23 | Over 41.5 | 58.0% |
-| Week 17 | BAL @ CIN | 44.21 | Over 41.5 | 58.0% |
-| Week 17 | BUF @ MIA | 47.75 | Over 45.5 | 56.6% |
-| Week 17 | PHI @ SF | 43.73 | Over 41.5 | 56.6% |
-| Week 17 | PIT @ TEN | 43.30 | Under 45.5 | 56.5% |
-| Week 17 | WAS @ JAX | 47.31 | Under 49.5 | 56.5% |
-| Week 17 | WAS @ JAX | 47.31 | Over 45.5 | 55.3% |
-| Week 17 | PIT @ TEN | 43.30 | Over 41.5 | 55.3% |
-| Week 17 | PHI @ SF | 43.73 | Under 45.5 | 55.2% |
-| Week 17 | BUF @ MIA | 47.75 | Under 49.5 | 55.1% |
-| Week 18 | DET @ GB | 49.71 | Over 41.5 | 72.8% |
-| Week 18 | NYJ @ BUF | 48.99 | Over 41.5 | 71.1% |
-| Week 18 | LAC @ DEN | 42.98 | Under 49.5 | 68.5% |
-| Week 18 | SEA @ LA | 43.20 | Under 49.5 | 68.0% |
-| Week 18 | PIT @ BAL | 43.31 | Under 49.5 | 67.7% |
-| Week 18 | DAL @ WAS | 47.48 | Over 41.5 | 67.1% |
-| Week 18 | JAX @ IND | 43.85 | Under 49.5 | 66.2% |
-| Week 18 | CLE @ CIN | 44.27 | Under 49.5 | 65.1% |
-| Week 18 | TEN @ HOU | 44.31 | Under 49.5 | 65.0% |
-| Week 18 | CHI @ MIN | 46.68 | Over 41.5 | 64.9% |
-| Week 18 | SF @ ARI | 46.50 | Over 41.5 | 64.5% |
-| Week 18 | MIA @ NE | 44.89 | Under 49.5 | 63.4% |
-| Week 18 | LV @ KC | 46.02 | Over 41.5 | 63.1% |
-| Week 18 | PHI @ NYG | 45.92 | Over 41.5 | 62.8% |
-| Week 18 | DET @ GB | 49.71 | Over 45.5 | 62.2% |
-| Week 18 | TB @ NO | 45.32 | Under 49.5 | 62.2% |
-| Week 18 | ATL @ CAR | 45.34 | Under 49.5 | 62.1% |
-| Week 18 | ATL @ CAR | 45.34 | Over 41.5 | 61.2% |
-| Week 18 | TB @ NO | 45.32 | Over 41.5 | 61.2% |
-| Week 18 | PHI @ NYG | 45.92 | Under 49.5 | 60.5% |
-| Week 18 | NYJ @ BUF | 48.99 | Over 45.5 | 60.2% |
-| Week 18 | LV @ KC | 46.02 | Under 49.5 | 60.2% |
-| Week 18 | MIA @ NE | 44.89 | Over 41.5 | 59.9% |
-| Week 18 | SF @ ARI | 46.50 | Under 49.5 | 58.8% |
-| Week 18 | CHI @ MIN | 46.68 | Under 49.5 | 58.3% |
-| Week 18 | TEN @ HOU | 44.31 | Over 41.5 | 58.3% |
-| Week 18 | CLE @ CIN | 44.27 | Over 41.5 | 58.1% |
-| Week 18 | LAC @ DEN | 42.98 | Under 45.5 | 57.4% |
-| Week 18 | JAX @ IND | 43.85 | Over 41.5 | 56.9% |
-| Week 18 | SEA @ LA | 43.20 | Under 45.5 | 56.8% |
-| Week 18 | PIT @ BAL | 43.31 | Under 45.5 | 56.4% |
-| Week 18 | DAL @ WAS | 47.48 | Under 49.5 | 56.0% |
-| Week 18 | DAL @ WAS | 47.48 | Over 45.5 | 55.8% |
-| Week 18 | PIT @ BAL | 43.31 | Over 41.5 | 55.4% |
-| Week 18 | SEA @ LA | 43.20 | Over 41.5 | 55.0% |
+| Week | Matchup | Market Line | Model Fair Total | Differential | Model Signal | Probability |
+|:---:|---------|:-----------:|:----------------:|:------------:|:------------:|:-----------:|
+| Week 9 | CIN @ ATL | 52.5 | 43.98 | -8.52 | **UNDER 52.5** | 73.6% |
+| Week 9 | NYG @ PHI | 38.5 | 45.14 | +6.64 | **OVER 38.5** | 68.9% |
+| Week 9 | DAL @ IND | 51.5 | 45.38 | -6.12 | **UNDER 51.5** | 67.5% |
+| Week 9 | ARI @ SEA | 39.5 | 45.61 | +6.11 | **OVER 39.5** | 67.5% |
+| Week 9 | LV @ SF | 51.5 | 45.87 | -5.63 | **UNDER 51.5** | 66.2% |
+| Week 9 | CLE @ NO | 42.5 | 45.94 | +3.44 | **OVER 42.5** | 60.1% |
+| Week 9 | BUF @ MIN | 43.5 | 46.51 | +3.01 | **OVER 43.5** | 58.8% |
+| Week 9 | NYJ @ KC | 48.5 | 45.70 | -2.80 | **UNDER 48.5** | 58.2% |
+| Week 9 | TB @ CHI | 47.5 | 45.07 | -2.43 | **UNDER 47.5** | 57.1% |
+| Week 9 | GB @ NE | 44.5 | 45.93 | +1.43 | **OVER 44.5** | 54.2% |
+| Week 10 | SF @ DAL | 53.5 | 49.08 | -4.42 | **UNDER 53.5** | 62.8% |
+| Week 10 | BUF @ NYJ | 50.5 | 47.15 | -3.35 | **UNDER 50.5** | 59.8% |
+| Week 10 | MIN @ GB | 40.5 | 43.84 | +3.34 | **OVER 40.5** | 59.8% |
+| Week 10 | WAS @ NYG | 44.5 | 47.61 | +3.11 | **OVER 44.5** | 59.1% |
+| Week 10 | LAC @ BAL | 37.5 | 40.53 | +3.03 | **OVER 37.5** | 58.9% |
+| Week 10 | HOU @ CLE | 39.5 | 42.53 | +3.03 | **OVER 39.5** | 58.9% |
+| Week 10 | NE @ DET | 49.5 | 46.92 | -2.58 | **UNDER 49.5** | 57.6% |
+| Week 10 | MIA @ IND | 43.5 | 41.73 | -1.77 | **UNDER 43.5** | 55.2% |
+| Week 10 | JAX @ TEN | 45.5 | 44.07 | -1.43 | **UNDER 45.5** | 54.2% |
+| Week 10 | KC @ ATL | N/A | 42.29 | N/A | **No Market Line Yet** | N/A |
+| Week 10 | SEA @ LV | N/A | 46.20 | N/A | **No Market Line Yet** | N/A |
+| Week 10 | PIT @ CIN | N/A | 44.85 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | CIN @ WAS | N/A | 47.09 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | TB @ DET | N/A | 44.84 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | NO @ CHI | N/A | 46.30 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | BAL @ CAR | N/A | 45.78 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | MIA @ BUF | N/A | 47.19 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | JAX @ NYG | N/A | 48.06 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | NYJ @ LAC | N/A | 41.04 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | ARI @ KC | N/A | 46.72 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | LV @ DEN | N/A | 46.53 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | PIT @ PHI | N/A | 44.31 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | IND @ HOU | N/A | 45.41 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | MIN @ SF | N/A | 42.70 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | TEN @ DAL | N/A | 46.58 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | KC @ BUF | N/A | 48.76 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | NO @ CIN | N/A | 44.89 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | DEN @ PIT | N/A | 43.29 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | BAL @ HOU | N/A | 44.97 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | SEA @ SF | N/A | 44.56 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | ATL @ MIN | N/A | 42.92 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | NYG @ IND | N/A | 43.91 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | NYJ @ MIA | N/A | 45.71 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | NE @ LAC | N/A | 41.47 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | LV @ CLE | N/A | 43.31 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | CHI @ DET | N/A | 48.70 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | CAR @ TB | N/A | 43.95 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | GB @ LA | N/A | 43.42 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | PHI @ DAL | N/A | 46.51 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | WAS @ ARI | N/A | 45.62 | N/A | **No Market Line Yet** | N/A |
+| Week 12 | TEN @ JAX | N/A | 45.69 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | CIN @ CLE | N/A | 44.45 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | KC @ LA | N/A | 43.96 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | DET @ ATL | N/A | 45.54 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | DAL @ SEA | N/A | 46.44 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | MIA @ DEN | N/A | 44.41 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | JAX @ CHI | N/A | 47.03 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | SF @ NYG | N/A | 48.50 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | LAC @ TB | N/A | 39.96 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | BUF @ NE | N/A | 48.74 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | CAR @ MIN | N/A | 45.21 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | GB @ NO | N/A | 46.20 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | HOU @ PIT | N/A | 44.71 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | PHI @ ARI | N/A | 43.93 | N/A | **No Market Line Yet** | N/A |
+| Week 13 | WAS @ TEN | N/A | 43.61 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | KC @ CIN | N/A | 45.07 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | TB @ BAL | N/A | 42.12 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | NO @ CAR | N/A | 46.46 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | DEN @ NYJ | N/A | 43.22 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | ATL @ CLE | N/A | 41.46 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | NYG @ SEA | N/A | 44.97 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | CHI @ MIA | N/A | 47.93 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | LAC @ LV | N/A | 43.95 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | BUF @ GB | N/A | 48.74 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | PIT @ JAX | N/A | 46.99 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | IND @ PHI | N/A | 44.11 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | HOU @ WAS | N/A | 45.17 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | LA @ SF | N/A | 46.58 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | MIN @ NE | N/A | 43.84 | N/A | **No Market Line Yet** | N/A |
+| Week 14 | TEN @ DET | N/A | 44.73 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | CIN @ CAR | N/A | 48.33 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | DET @ MIN | N/A | 47.48 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | NO @ TB | N/A | 42.79 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | DEN @ LV | N/A | 45.30 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | BAL @ PIT | N/A | 44.08 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | SEA @ PHI | N/A | 43.78 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | ATL @ WAS | N/A | 44.09 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | DAL @ LA | N/A | 46.04 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | MIA @ GB | N/A | 44.89 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | JAX @ HOU | N/A | 46.38 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | NYJ @ ARI | N/A | 45.76 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | NE @ KC | N/A | 46.14 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | SF @ LAC | N/A | 41.79 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | CHI @ BUF | N/A | 51.21 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | CLE @ NYG | N/A | 46.71 | N/A | **No Market Line Yet** | N/A |
+| Week 15 | IND @ TEN | N/A | 43.09 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | CIN @ IND | N/A | 44.99 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | TB @ ATL | N/A | 40.88 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | NYG @ DET | N/A | 46.86 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | JAX @ DAL | N/A | 48.65 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | ARI @ NO | N/A | 47.99 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | NE @ NYJ | N/A | 45.54 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | SF @ KC | N/A | 46.45 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | LAC @ MIA | N/A | 42.48 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | BUF @ DEN | N/A | 48.26 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | CLE @ BAL | N/A | 42.73 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | CAR @ PIT | N/A | 45.92 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | GB @ CHI | N/A | 45.95 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | HOU @ PHI | N/A | 44.30 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | LA @ SEA | N/A | 45.62 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | WAS @ MIN | N/A | 44.33 | N/A | **No Market Line Yet** | N/A |
+| Week 16 | TEN @ LV | N/A | 45.43 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | KC @ LAC | N/A | 40.81 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | DET @ CHI | N/A | 49.73 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | NO @ ATL | N/A | 42.11 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | DEN @ NE | N/A | 44.81 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | BAL @ CIN | N/A | 44.21 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | SEA @ CAR | N/A | 45.89 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | NYG @ DAL | N/A | 48.71 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | LV @ ARI | N/A | 46.07 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | BUF @ MIA | N/A | 47.75 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | PIT @ TEN | N/A | 43.30 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | IND @ CLE | N/A | 42.34 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | HOU @ GB | N/A | 46.23 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | LA @ TB | N/A | 44.23 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | MIN @ NYJ | N/A | 42.25 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | PHI @ SF | N/A | 43.73 | N/A | **No Market Line Yet** | N/A |
+| Week 17 | WAS @ JAX | N/A | 47.31 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | DET @ GB | N/A | 49.71 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | TB @ NO | N/A | 45.32 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | SEA @ LA | N/A | 43.20 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | ATL @ CAR | N/A | 45.34 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | DAL @ WAS | N/A | 47.48 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | MIA @ NE | N/A | 44.89 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | JAX @ IND | N/A | 43.85 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | NYJ @ BUF | N/A | 48.99 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | SF @ ARI | N/A | 46.50 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | LV @ KC | N/A | 46.02 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | CHI @ MIN | N/A | 46.68 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | LAC @ DEN | N/A | 42.98 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | CLE @ CIN | N/A | 44.27 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | PIT @ BAL | N/A | 43.31 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | PHI @ NYG | N/A | 45.92 | N/A | **No Market Line Yet** | N/A |
+| Week 18 | TEN @ HOU | N/A | 44.31 | N/A | **No Market Line Yet** | N/A |
