@@ -6,26 +6,27 @@ from scipy.stats import norm
 import config
 
 def generate_projections():
-    print("Loading data and model...")
+    print("Loading data, QB stats, and totals model...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
+    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     
     try:
         schedules = pd.read_csv(sched_path)
         stats = pd.read_csv(stats_path)
+        qb_stats = pd.read_csv(qb_path)
         with open(model_path, 'rb') as f:
             model = pickle.load(f)
     except FileNotFoundError:
-        print("Required files not found. Ensure Phase 1 and 2 are complete.")
+        print("Required files not found. Ensure previous steps are complete.")
         return
 
-    # Process upcoming games
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
         upcoming_games = schedules.tail(16).copy()
 
-    # Process Environment for Upcoming Games
+    # Stadium & Weather
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -38,8 +39,8 @@ def generate_projections():
     else:
         upcoming_games['wind'] = 0.0
 
-    # Construct Current Power Ratings
-    feature_cols = [
+    # Team Current Power Ratings (Trailing 8 games)
+    team_features = [
         'off_epa_per_play', 'off_snaps', 
         'off_early_down_success_rate',
         'off_explosive_rate', 'off_redzone_td_rate',
@@ -50,33 +51,51 @@ def generate_projections():
     for team, team_data in stats.groupby('team'):
         team_data = team_data.sort_values(by='game_id')
         recent_games = team_data.tail(config.ROLLING_WINDOW)
-        
         team_dict = {'team': team}
-        for col in feature_cols:
+        for col in team_features:
             team_dict[f'rolling_{col}'] = recent_games[col].mean()
-            
         current_team_stats.append(team_dict)
-        
     current_df = pd.DataFrame(current_team_stats)
-    
-    # Merge Home & Away Features
+
+    # QB Current Power Ratings (Trailing 10 games per QB + Recent Starter Mapping)
+    REPLACEMENT_QB_EPA = -0.10
+    qb_rolling_ratings = {}
+    for qb, qb_data in qb_stats.groupby('starter_qb'):
+        recent_qb = qb_data.sort_values(by='game_id').tail(10)
+        qb_rolling_ratings[qb] = recent_qb['starter_epa'].mean()
+
+    # Determine most recent starter for each team
+    team_latest_starter = {}
+    for team, group in qb_stats.groupby('team'):
+        last_game = group.sort_values(by='game_id').iloc[-1]
+        team_latest_starter[team] = last_game['starter_qb']
+
+    # Map QB EPA into current team ratings
+    current_df['starter_qb'] = current_df['team'].map(team_latest_starter)
+    current_df['rolling_qb_epa'] = current_df['starter_qb'].map(qb_rolling_ratings).fillna(REPLACEMENT_QB_EPA)
+
+    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
+
+    # Merge Home
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={f"rolling_{c}": f"home_rolling_{c}" for c in feature_cols})
-    
+    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'starter_qb': 'home_starter_qb'})
+
+    # Merge Away
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={f"rolling_{c}": f"away_rolling_{c}" for c in feature_cols})
-    
-    # Feature matrix in exact model order
+    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'starter_qb': 'away_starter_qb'})
+
     rolling_model_features = [
         col for col in proj_data.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
     ]
     model_features = rolling_model_features + ['is_dome', 'wind']
     X_proj = proj_data[model_features]
-    
+
     # Predict Fair Total
     proj_data['projected_fair_total'] = model.predict(X_proj)
-    
+
     # Probabilities
     EMPIRICAL_STD = 13.5
     if 'total_line' in proj_data.columns:
@@ -96,15 +115,15 @@ def generate_projections():
 
     output_cols = [
         'game_id', 'season', 'week', 'away_team', 'home_team', 
+        'away_starter_qb', 'home_starter_qb',
         'total_line', 'projected_fair_total', 'market_diff',
         'prob_over_market', 'prob_under_market'
     ] + [col for col in proj_data.columns if 'prob_over_4' in col or 'prob_under_4' in col]
-    
+
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    
-    print(f"Success! Enhanced projections saved: {out_path}")
+    print(f"Success! QB-adjusted totals projections saved: {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
