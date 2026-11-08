@@ -1,17 +1,14 @@
-name: Daily NFL Totals Pipeline
+name: Daily NFL Totals & Spreads Pipeline
 
 on:
-  # Runs every day automatically at 10:00 AM UTC (5:00 AM EST / 4:00 AM CST)
   schedule:
     - cron: '0 10 * * *'
-  # This line allows you to click a button and run it manually whenever you want!
   workflow_dispatch:
 
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
     permissions:
-      # This allows the bot to save the reports back to your repository
       contents: write 
 
     steps:
@@ -33,23 +30,22 @@ jobs:
         python dataset.py
         python features.py
 
-    - name: Run Phase 2 (Model)
+    - name: Run Phase 2 (Totals Model & Projections)
       run: |
         python model.py
-
-    - name: Run Phase 3 (Projections)
-      run: |
         python project.py
-
-    - name: Run Phase 4 (Logging & Signals)
-      run: |
         python forward_log.py
         python signals.py
+
+    - name: Run Phase 3 (Spread Model & Projected Scores)
+      run: |
+        python spread_model.py
+        python spread_project.py
 
     - name: Commit and Push Reports
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/
-        git commit -m "Automated Pipeline Run: Updated NFL Projections & Logs" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Updated Totals & Spreads" || echo "No changes to commit"
         git push
