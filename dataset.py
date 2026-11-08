@@ -16,11 +16,11 @@ def build_dataset():
     # Calculate Target Variable
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
-    # Retain schedule columns including Stadium/Weather & Market Benchmark
+    # Retain schedule columns including Stadium/Weather, Spreads & Totals
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
         'home_team', 'away_team', 'home_score', 'away_score', 
-        'roof', 'wind', 'total_line', config.TARGET_COL
+        'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
     ]
     existing_cols = [c for c in sched_cols if c in schedules.columns]
     schedules = schedules[existing_cols]
@@ -63,7 +63,7 @@ def build_dataset():
         early_downs = group[group['is_early_down']]
         early_down_success_rate = early_downs['success'].mean() if len(early_downs) > 0 else 0.0
         
-        # Red zone TD rate (touchdowns scored on redzone plays)
+        # Red zone TD rate
         rz_plays = group[group['in_redzone']]
         rz_td_rate = rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
             
