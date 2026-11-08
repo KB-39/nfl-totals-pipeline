@@ -18,8 +18,13 @@ def generate_signals():
     signals = []
     thresholds = [41.5, 45.5, 49.5]
     
+    # Sort DataFrame chronologically by week first
+    if 'week' in df.columns:
+        df = df.sort_values(by=['week', 'away_team'])
+    
     for index, row in df.iterrows():
-        matchup = f"{row['away_team']} @ {row['home_team']} (Wk {row['week']})"
+        week_val = int(row['week']) if pd.notnull(row['week']) else 0
+        matchup = f"{row['away_team']} @ {row['home_team']}"
         fair_total = row['projected_fair_total']
         
         for t in thresholds:
@@ -28,20 +33,29 @@ def generate_signals():
             
             if prob_over >= CONFIDENCE_THRESHOLD:
                 signals.append({
+                    'Week': week_val,
                     'Matchup': matchup,
                     'Fair Total': f"{fair_total:.2f}",
                     'Threshold': f"Over {t}",
+                    'Probability_num': prob_over,
                     'Probability': f"{prob_over * 100:.1f}%"
                 })
                 
             if prob_under >= CONFIDENCE_THRESHOLD:
                 signals.append({
+                    'Week': week_val,
                     'Matchup': matchup,
                     'Fair Total': f"{fair_total:.2f}",
                     'Threshold': f"Under {t}",
+                    'Probability_num': prob_under,
                     'Probability': f"{prob_under * 100:.1f}%"
                 })
                 
+    # Sort signals: 
+    # 1st by Week (ascending)
+    # 2nd by Probability (descending: highest mathematical edge at the top)
+    signals.sort(key=lambda x: (x['Week'], -x['Probability_num']))
+    
     report_path = os.path.join(config.REPORTS_DIR, 'high_confidence_signals.md')
     
     report_content = "# Mathematical Extreme Signals\n\n"
@@ -50,10 +64,10 @@ def generate_signals():
     if len(signals) == 0:
         report_content += "*No high confidence extremes found in the latest dataset.*\n"
     else:
-        report_content += "| Matchup | Model Fair Total | Extreme Threshold | Mathematical Probability |\n"
-        report_content += "|---------|------------------|-------------------|--------------------------|\n"
+        report_content += "| Week | Matchup | Model Fair Total | Extreme Threshold | Mathematical Probability |\n"
+        report_content += "|:---:|---------|:----------------:|:-----------------:|:------------------------:|\n"
         for s in signals:
-            report_content += f"| {s['Matchup']} | {s['Fair Total']} | {s['Threshold']} | {s['Probability']} |\n"
+            report_content += f"| Week {s['Week']} | {s['Matchup']} | {s['Fair Total']} | {s['Threshold']} | {s['Probability']} |\n"
             
     with open(report_path, 'w') as f:
         f.write(report_content)
