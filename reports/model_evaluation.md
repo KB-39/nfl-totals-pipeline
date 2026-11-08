@@ -1,37 +1,34 @@
-# Model Evaluation Report
-
-## Setup
-- **Training Seasons:** [2019, 2020, 2021, 2022, 2023] (1296 games)
-- **Testing Seasons:** [2024, 2025, 2026] (666 games)
-- **Algorithm:** Ridge Regression (Standardized, L2 Regularization alpha=10.0)
+# Model Evaluation Report (QB-Adjusted)
 
 ## Features Included
-- **Efficiency:** Trailing Offensive & Defensive EPA/Play
-- **Drive Finishing:** Trailing Red Zone TD Conversion Rate
-- **Game Speed:** Trailing Pace (Snaps) & Explosive Play Rate (20+ yard gains)
-- **Environment:** Stadium Dome Status (`is_dome`) & Wind Speed (`wind`)
+- **Starting Quarterback:** Trailing Individual QB EPA / Play
+- **Team Efficiency:** Trailing Offensive & Defensive EPA / Play
+- **Tempo & Drive Finishing:** Snaps, Red Zone TD Rate, Explosive Play Rate
+- **Environment:** Dome Status & Kickoff Wind Speed
 
 ## Mathematical Performance
 | Metric | RMSE |
-|--------|------|
+|--------|:----:|
 | **Naive Baseline** | 13.5952 |
-| **Ridge Model (Enhanced)** | 13.3930 |
+| **Ridge Model (QB-Enhanced)** | 13.2452 |
 
-**Improvement over Baseline:** 0.2022 points per game.
+**Improvement:** 0.3500 points per game.
 **Status:** ✅ ACCEPTED
 
-### Learned Coefficients
-- **home_rolling_off_epa_per_play:** +1.8559
-- **home_rolling_off_snaps:** +0.3434
-- **home_rolling_off_early_down_success_rate:** -1.2480
-- **home_rolling_off_explosive_rate:** +1.0942
-- **home_rolling_off_redzone_td_rate:** +0.5146
-- **home_rolling_def_epa_per_play:** +0.2440
-- **away_rolling_off_epa_per_play:** +0.3839
-- **away_rolling_off_snaps:** +0.7626
-- **away_rolling_off_early_down_success_rate:** +0.4811
-- **away_rolling_off_explosive_rate:** +0.3771
-- **away_rolling_off_redzone_td_rate:** +0.5384
-- **away_rolling_def_epa_per_play:** +0.3235
-- **is_dome:** +1.2505
-- **wind:** -1.2071
+### Learned Feature Weights
+- **home_rolling_off_epa_per_play:** +1.0370
+- **home_rolling_off_snaps:** +0.3803
+- **home_rolling_off_early_down_success_rate:** -1.1620
+- **home_rolling_off_explosive_rate:** +1.0162
+- **home_rolling_off_redzone_td_rate:** +0.5178
+- **home_rolling_def_epa_per_play:** +0.3654
+- **home_rolling_qb_epa:** +1.2093
+- **away_rolling_off_epa_per_play:** -0.7815
+- **away_rolling_off_snaps:** +0.6972
+- **away_rolling_off_early_down_success_rate:** +0.6927
+- **away_rolling_off_explosive_rate:** +0.1756
+- **away_rolling_off_redzone_td_rate:** +0.4661
+- **away_rolling_def_epa_per_play:** +0.5076
+- **away_rolling_qb_epa:** +1.6402
+- **is_dome:** +1.1079
+- **wind:** -1.2077
