@@ -5,7 +5,7 @@
 | Week | Matchup | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |
 |:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|
 | Week 9 | BUF @ MIN | BUF 24.8 - 24.8 MIN | **BUF** | 50.2% | MIN -3.5 | MIN -0.1 | **MIN +3.4** |
-| Week 10 | LA @ ARI | LA 26.3 - 17.6 ARI | **LA** | 73.5% | ARI -7.0 | ARI -8.7 | Fair Line |
+| Week 10 | LA @ ARI | LA 26.3 - 17.6 ARI | **LA** | 73.5% | ARI -8.5 | ARI -8.7 | Fair Line |
 | Week 10 | LAC @ BAL | LAC 16.2 - 23.6 BAL | **BAL** | 70.4% | BAL +5.5 | BAL +7.4 | Fair Line |
 | Week 10 | JAX @ TEN | JAX 24.3 - 17.5 TEN | **JAX** | 68.8% | TEN -10.0 | TEN -6.8 | **TEN +3.2** |
 | Week 10 | SF @ DAL | SF 27.0 - 20.5 DAL | **SF** | 67.9% | DAL -4.5 | DAL -6.4 | Fair Line |
@@ -15,8 +15,8 @@
 | Week 10 | KC @ ATL | KC 24.2 - 19.7 ATL | **KC** | 62.7% | ATL -3.5 | ATL -4.5 | Fair Line |
 | Week 10 | SEA @ LV | SEA 25.6 - 23.1 LV | **SEA** | 57.0% | LV -3.0 | LV -2.4 | Fair Line |
 | Week 10 | CAR @ NO | CAR 25.9 - 23.7 NO | **CAR** | 56.2% | NO +1.5 | NO -2.2 | **CAR +3.7** |
-| Week 10 | BUF @ NYJ | BUF 23.0 - 20.9 NYJ | **BUF** | 56.0% | NYJ -7.5 | NYJ -2.1 | **NYJ +5.4** |
-| Week 10 | NE @ DET | NE 23.4 - 25.0 DET | **DET** | 54.5% | DET +3.0 | DET +1.6 | Fair Line |
+| Week 10 | BUF @ NYJ | BUF 23.0 - 20.9 NYJ | **BUF** | 56.0% | NYJ -7.0 | NYJ -2.1 | **NYJ +4.9** |
+| Week 10 | NE @ DET | NE 23.4 - 25.0 DET | **DET** | 54.5% | DET +2.5 | DET +1.6 | Fair Line |
 | Week 10 | WAS @ NYG | WAS 23.0 - 24.0 NYG | **NYG** | 53.0% | NYG +1.5 | NYG +1.1 | Fair Line |
 | Week 10 | HOU @ CLE | HOU 22.0 - 22.0 CLE | **CLE** | 50.2% | CLE -4.5 | CLE +0.1 | **CLE +4.6** |
 | Week 11 | ARI @ KC | ARI 15.7 - 28.6 KC | **KC** | 82.5% | N/A | KC +12.9 | No Line |

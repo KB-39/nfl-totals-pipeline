@@ -13,8 +13,8 @@ Comparing the Model's purely mathematical projections against the Market Consens
 | Week 10 | WAS @ NYG | 42.5 | 46.96 | +4.46 | **OVER 42.5** | 62.9% |
 | Week 10 | PIT @ CIN | 48.5 | 45.16 | -3.34 | **UNDER 48.5** | 59.8% |
 | Week 10 | NE @ DET | 51.5 | 48.35 | -3.15 | **UNDER 51.5** | 59.2% |
+| Week 10 | MIN @ GB | 41.5 | 44.15 | +2.65 | **OVER 41.5** | 57.8% |
 | Week 10 | CAR @ NO | 47.5 | 49.66 | +2.16 | **OVER 47.5** | 56.3% |
-| Week 10 | MIN @ GB | 42.5 | 44.15 | +1.65 | **OVER 42.5** | 54.9% |
 | Week 10 | KC @ ATL | 45.5 | 43.87 | -1.63 | **UNDER 45.5** | 54.8% |
 | Week 10 | MIA @ IND | 40.5 | 38.99 | -1.51 | **UNDER 40.5** | 54.5% |
 | Week 10 | LAC @ BAL | 38.5 | 39.71 | +1.21 | **OVER 38.5** | 53.6% |
