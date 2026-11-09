@@ -6,17 +6,15 @@ from scipy.stats import norm
 import config
 
 def generate_spread_projections():
-    print("Generating QB-Adjusted Projected Scores, Spreads, and Win Probabilities...")
+    print("Generating Automated Projected Scores, Spreads, and Win Probabilities...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     home_model_path = os.path.join(config.MODEL_DIR, 'home_score_model.pkl')
     away_model_path = os.path.join(config.MODEL_DIR, 'away_score_model.pkl')
 
     try:
         schedules = pd.read_csv(sched_path)
         stats = pd.read_csv(stats_path)
-        qb_stats = pd.read_csv(qb_path)
         with open(home_model_path, 'rb') as f:
             home_model = pickle.load(f)
         with open(away_model_path, 'rb') as f:
@@ -60,31 +58,14 @@ def generate_spread_projections():
         current_team_stats.append(team_dict)
     current_df = pd.DataFrame(current_team_stats)
 
-    # QB Stats
-    REPLACEMENT_QB_EPA = -0.10
-    qb_rolling_ratings = {}
-    for qb, qb_data in qb_stats.groupby('starter_qb'):
-        recent_qb = qb_data.sort_values(by='game_id').tail(10)
-        qb_rolling_ratings[qb] = recent_qb['starter_epa'].mean()
-
-    team_latest_starter = {}
-    for team, group in qb_stats.groupby('team'):
-        last_game = group.sort_values(by='game_id').iloc[-1]
-        team_latest_starter[team] = last_game['starter_qb']
-
-    current_df['starter_qb'] = current_df['team'].map(team_latest_starter)
-    current_df['rolling_qb_epa'] = current_df['starter_qb'].map(qb_rolling_ratings).fillna(REPLACEMENT_QB_EPA)
-
-    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
+    all_rolling_cols = [f'rolling_{c}' for c in team_features]
 
     # Merge
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
-    proj_data = proj_data.rename(columns={'starter_qb': 'home_starter_qb'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
-    proj_data = proj_data.rename(columns={'starter_qb': 'away_starter_qb'})
 
     rolling_model_features = [
         col for col in proj_data.columns 
@@ -125,16 +106,16 @@ def generate_spread_projections():
 
     # Generate Markdown Report
     report_path = os.path.join(config.REPORTS_DIR, 'spread_signals.md')
-    report_content = "# Projected Scores, Spreads & Win Probabilities (QB-Adjusted)\n\n"
-    report_content += "Projected scores and margins factoring in Starting QB Trailing EPA, Team Efficiency, Domes & Wind.\n\n"
-    report_content += "| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
+    report_content = "# Projected Scores, Spreads & Win Probabilities\n\n"
+    report_content += "100% Automated projections factoring in Team Efficiency, Red Zone TD%, Explosive Play%, Domes & Wind.\n\n"
+    report_content += "| Week | Matchup | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
     report_content += "|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|\n"
 
     proj_data = proj_data.sort_values(by=['week', 'win_probability'], ascending=[True, False])
 
     for index, row in proj_data.iterrows():
         week_val = int(row['week']) if pd.notnull(row['week']) else 0
-        matchup = f"{row['away_team']} ({row['away_starter_qb']}) @ {row['home_team']} ({row['home_starter_qb']})"
+        matchup = f"{row['away_team']} @ {row['home_team']}"
         
         proj_score = f"{row['away_team']} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {row['home_team']}"
         winner = f"**{row['projected_winner']}**"
@@ -163,7 +144,7 @@ def generate_spread_projections():
     with open(report_path, 'w') as f:
         f.write(report_content)
 
-    print(f"QB-adjusted spread projections written: {report_path}")
+    print(f"Automated spread projections written: {report_path}")
 
 if __name__ == "__main__":
     generate_spread_projections()
