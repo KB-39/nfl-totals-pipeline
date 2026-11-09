@@ -9,7 +9,7 @@ from sklearn.metrics import mean_squared_error
 import config
 
 def train_and_evaluate():
-    print("Loading modeling features with QB EPA...")
+    print("Loading modeling features...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     
     try:
@@ -18,7 +18,6 @@ def train_and_evaluate():
         print("modeling_features.csv not found. Run features.py first.")
         return
 
-    # Automatically identify all rolling team & QB features + environment
     feature_cols = [
         col for col in df.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
@@ -35,7 +34,7 @@ def train_and_evaluate():
     X_test = test_df[feature_cols]
     y_test = test_df[config.TARGET_COL]
     
-    print(f"Training Totals Ridge Model on {len(train_df)} games with {len(feature_cols)} features...")
+    print(f"Training Totals Model on {len(train_df)} games with {len(feature_cols)} features...")
     
     model = Pipeline([
         ('scaler', StandardScaler()),
@@ -43,7 +42,6 @@ def train_and_evaluate():
     ])
     model.fit(X_train, y_train)
     
-    # Save model
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
         pickle.dump(model, f)
     
@@ -57,11 +55,10 @@ def train_and_evaluate():
     rmse_improvement = baseline_rmse - model_rmse
     
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
-    report_content = f"""# Model Evaluation Report (QB-Adjusted)
+    report_content = f"""# Model Evaluation Report
 
 ## Features Included
-- **Starting Quarterback:** Trailing Individual QB EPA / Play
-- **Team Efficiency:** Trailing Offensive & Defensive EPA / Play
+- **Team Efficiency:** Trailing Offensive & Defensive EPA/Play
 - **Tempo & Drive Finishing:** Snaps, Red Zone TD Rate, Explosive Play Rate
 - **Environment:** Dome Status & Kickoff Wind Speed
 
@@ -69,7 +66,7 @@ def train_and_evaluate():
 | Metric | RMSE |
 |--------|:----:|
 | **Naive Baseline** | {baseline_rmse:.4f} |
-| **Ridge Model (QB-Enhanced)** | {model_rmse:.4f} |
+| **Ridge Model** | {model_rmse:.4f} |
 
 **Improvement:** {rmse_improvement:.4f} points per game.
 **Status:** {'✅ ACCEPTED' if rmse_improvement > 0 else '❌ REJECTED'}
