@@ -6,16 +6,14 @@ from scipy.stats import norm
 import config
 
 def generate_projections():
-    print("Loading data, QB stats, and totals model...")
+    print("Loading data and totals model...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     
     try:
         schedules = pd.read_csv(sched_path)
         stats = pd.read_csv(stats_path)
-        qb_stats = pd.read_csv(qb_path)
         with open(model_path, 'rb') as f:
             model = pickle.load(f)
     except FileNotFoundError:
@@ -57,34 +55,14 @@ def generate_projections():
         current_team_stats.append(team_dict)
     current_df = pd.DataFrame(current_team_stats)
 
-    # QB Current Power Ratings (Trailing 10 games per QB + Recent Starter Mapping)
-    REPLACEMENT_QB_EPA = -0.10
-    qb_rolling_ratings = {}
-    for qb, qb_data in qb_stats.groupby('starter_qb'):
-        recent_qb = qb_data.sort_values(by='game_id').tail(10)
-        qb_rolling_ratings[qb] = recent_qb['starter_epa'].mean()
+    all_rolling_cols = [f'rolling_{c}' for c in team_features]
 
-    # Determine most recent starter for each team
-    team_latest_starter = {}
-    for team, group in qb_stats.groupby('team'):
-        last_game = group.sort_values(by='game_id').iloc[-1]
-        team_latest_starter[team] = last_game['starter_qb']
-
-    # Map QB EPA into current team ratings
-    current_df['starter_qb'] = current_df['team'].map(team_latest_starter)
-    current_df['rolling_qb_epa'] = current_df['starter_qb'].map(qb_rolling_ratings).fillna(REPLACEMENT_QB_EPA)
-
-    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
-
-    # Merge Home
+    # Merge Home & Away
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
-    proj_data = proj_data.rename(columns={'starter_qb': 'home_starter_qb'})
 
-    # Merge Away
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
-    proj_data = proj_data.rename(columns={'starter_qb': 'away_starter_qb'})
 
     rolling_model_features = [
         col for col in proj_data.columns 
@@ -115,7 +93,6 @@ def generate_projections():
 
     output_cols = [
         'game_id', 'season', 'week', 'away_team', 'home_team', 
-        'away_starter_qb', 'home_starter_qb',
         'total_line', 'projected_fair_total', 'market_diff',
         'prob_over_market', 'prob_under_market'
     ] + [col for col in proj_data.columns if 'prob_over_4' in col or 'prob_under_4' in col]
@@ -123,7 +100,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! QB-adjusted totals projections saved: {out_path}")
+    print(f"Success! Automated totals projections saved: {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
