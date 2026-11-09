@@ -35,7 +35,7 @@ def build_dataset():
         
     pbp = pd.concat(pbp_list, ignore_index=True)
 
-    # 3. Process Offensive Team Statistics
+    # 3. Process Offensive Statistics
     off_mask = (pbp['play_type'].isin(['pass', 'run'])) & (pbp['posteam'].notnull())
     pbp_off = pbp[off_mask].copy()
     
@@ -43,7 +43,7 @@ def build_dataset():
     pbp_off['is_explosive'] = (pbp_off['yards_gained'] >= 20).astype(int)
     pbp_off['in_redzone'] = pbp_off['yardline_100'] <= 20
 
-    print("Aggregating offensive team statistics...")
+    print("Aggregating offensive team metrics (EPA, Pace, Explosives, Red Zone)...")
     game_stats = []
     grouped_off = pbp_off.groupby(['game_id', 'posteam'])
     
@@ -82,31 +82,10 @@ def build_dataset():
     def_stats_df = pd.DataFrame(def_game_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # 5. Extract Individual Starting Quarterbacks and QB EPA
-    print("Identifying starting quarterbacks and individual QB efficiency...")
-    pbp_pass = pbp[(pbp['play_type'] == 'pass') & (pbp['posteam'].notnull()) & (pbp['passer_player_name'].notnull())].copy()
-    
-    qb_records = []
-    for (game_id, team), group in pbp_pass.groupby(['game_id', 'posteam']):
-        # The starting QB is whoever took the most pass attempts for that team in that game
-        top_qb = group['passer_player_name'].value_counts().index[0]
-        qb_plays = group[group['passer_player_name'] == top_qb]
-        qb_epa = qb_plays['epa'].mean()
-        
-        qb_records.append({
-            'game_id': game_id,
-            'team': team,
-            'starter_qb': top_qb,
-            'starter_epa': qb_epa
-        })
-    qb_stats_df = pd.DataFrame(qb_records)
-
-    # 6. Save Base Datasets
+    # 5. Save Datasets
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
-    qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    
-    print(f"Data saved successfully to {config.DATA_DIR}/ including Starting QB tracking!")
+    print(f"Data saved successfully to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
