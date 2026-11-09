@@ -9,7 +9,7 @@ from sklearn.metrics import mean_squared_error, mean_absolute_error, accuracy_sc
 import config
 
 def train_spread_models():
-    print("Loading modeling features for Spread & Score Prediction (with QB EPA)...")
+    print("Loading modeling features for Spread & Score Prediction...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     
     try:
@@ -36,7 +36,7 @@ def train_spread_models():
     y_test_home = test_df['home_score']
     y_test_away = test_df['away_score']
 
-    print(f"Training independent Home and Away scoring models with QB EPA on {len(train_df)} games...")
+    print(f"Training Home and Away scoring models on {len(train_df)} games...")
 
     home_model = Pipeline([
         ('scaler', StandardScaler()),
@@ -70,12 +70,11 @@ def train_spread_models():
     away_rmse = np.sqrt(mean_squared_error(test_df['away_score'], test_df['pred_away_score']))
 
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
-    report_content = f"""# Spread & Projected Score Model Evaluation (QB-Adjusted)
+    report_content = f"""# Spread & Projected Score Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Testing Seasons:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Features Included:** Individual Starting QB Trailing EPA, Team EPA, Tempo, Red Zone TD%, Explosive Play%, Domes & Wind
 
 ## Mathematical Performance
 | Metric | Model Result |
@@ -88,7 +87,7 @@ def train_spread_models():
     with open(report_path, 'w') as f:
         f.write(report_content)
 
-    print(f"QB-adjusted spread models trained! Evaluation written: {report_path}")
+    print(f"Spread models trained! Evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
