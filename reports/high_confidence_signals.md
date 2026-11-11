@@ -4,33 +4,30 @@ Comparing the Model's purely mathematical projections against the Market Consens
 
 | Week | Matchup | Market Line | Model Fair Total | Differential | Model Signal | Probability |
 |:---:|---------|:-----------:|:----------------:|:------------:|:------------:|:-----------:|
+| Week 10 | SEA @ LV | 40.5 | 48.70 | +8.20 | **OVER 40.5** | 72.8% |
 | Week 10 | SF @ DAL | 55.5 | 47.51 | -7.99 | **UNDER 55.5** | 72.3% |
 | Week 10 | BUF @ NYJ | 50.5 | 43.26 | -7.24 | **UNDER 50.5** | 70.4% |
 | Week 10 | WAS @ NYG | 41.5 | 46.96 | +5.46 | **OVER 41.5** | 65.7% |
-| Week 10 | SEA @ LV | 43.5 | 48.70 | +5.20 | **OVER 43.5** | 65.0% |
 | Week 10 | JAX @ TEN | 46.5 | 41.79 | -4.71 | **UNDER 46.5** | 63.6% |
-| Week 10 | HOU @ CLE | 39.5 | 44.01 | +4.51 | **OVER 39.5** | 63.1% |
-| Week 10 | LA @ ARI | 40.5 | 43.85 | +3.35 | **OVER 40.5** | 59.8% |
-| Week 10 | PIT @ CIN | 48.5 | 45.16 | -3.34 | **UNDER 48.5** | 59.8% |
+| Week 10 | LA @ ARI | 39.5 | 43.85 | +4.35 | **OVER 39.5** | 62.6% |
+| Week 10 | PIT @ CIN | 49.5 | 45.16 | -4.34 | **UNDER 49.5** | 62.6% |
+| Week 10 | HOU @ CLE | 40.5 | 44.01 | +3.51 | **OVER 40.5** | 60.2% |
 | Week 10 | NE @ DET | 51.5 | 48.35 | -3.15 | **UNDER 51.5** | 59.2% |
-| Week 10 | MIN @ GB | 40.5 | 43.08 | +2.58 | **OVER 40.5** | 57.6% |
 | Week 10 | KC @ ATL | 45.5 | 43.87 | -1.63 | **UNDER 45.5** | 54.8% |
-| Week 10 | MIA @ IND | 40.5 | 38.99 | -1.51 | **UNDER 40.5** | 54.5% |
 | Week 10 | LAC @ BAL | 38.5 | 39.71 | +1.21 | **OVER 38.5** | 53.6% |
 | Week 10 | CAR @ NO | 48.5 | 49.66 | +1.16 | **OVER 48.5** | 53.4% |
-| Week 11 | JAX @ NYG | N/A | 46.67 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | TB @ DET | N/A | 45.82 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | TEN @ DAL | N/A | 43.66 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | NO @ CHI | N/A | 43.72 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | LV @ DEN | N/A | 45.31 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | CIN @ WAS | N/A | 46.94 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | IND @ HOU | N/A | 46.25 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | MIN @ SF | N/A | 41.68 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | MIA @ BUF | N/A | 45.21 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | ARI @ KC | N/A | 44.39 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | PIT @ PHI | N/A | 41.74 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | NYJ @ LAC | N/A | 44.35 | N/A | **No Market Line Yet** | N/A |
-| Week 11 | BAL @ CAR | N/A | 44.98 | N/A | **No Market Line Yet** | N/A |
+| Week 11 | TEN @ DAL | 51.5 | 43.66 | -7.84 | **UNDER 51.5** | 71.9% |
+| Week 11 | MIN @ SF | 46.5 | 41.68 | -4.82 | **UNDER 46.5** | 63.9% |
+| Week 11 | NO @ CHI | 48.5 | 43.72 | -4.78 | **UNDER 48.5** | 63.8% |
+| Week 11 | CIN @ WAS | 51.5 | 46.94 | -4.56 | **UNDER 51.5** | 63.2% |
+| Week 11 | LV @ DEN | 41.5 | 45.31 | +3.81 | **OVER 41.5** | 61.1% |
+| Week 11 | PIT @ PHI | 38.5 | 41.74 | +3.24 | **OVER 38.5** | 59.5% |
+| Week 11 | JAX @ NYG | 44.5 | 46.67 | +2.17 | **OVER 44.5** | 56.4% |
+| Week 11 | ARI @ KC | 42.5 | 44.39 | +1.89 | **OVER 42.5** | 55.6% |
+| Week 11 | NYJ @ LAC | 42.5 | 44.35 | +1.85 | **OVER 42.5** | 55.4% |
+| Week 11 | IND @ HOU | 44.5 | 46.25 | +1.75 | **OVER 44.5** | 55.1% |
+| Week 11 | TB @ DET | 47.5 | 45.82 | -1.68 | **UNDER 47.5** | 54.9% |
+| Week 11 | MIA @ BUF | 46.5 | 45.21 | -1.29 | **UNDER 46.5** | 53.8% |
 | Week 12 | WAS @ ARI | N/A | 42.66 | N/A | **No Market Line Yet** | N/A |
 | Week 12 | PHI @ DAL | N/A | 44.21 | N/A | **No Market Line Yet** | N/A |
 | Week 12 | NE @ LAC | N/A | 46.68 | N/A | **No Market Line Yet** | N/A |
