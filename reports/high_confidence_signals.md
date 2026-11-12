@@ -7,13 +7,13 @@ Comparing the Model's purely mathematical projections against the Market Consens
 | Week 10 | SEA @ LV | 40.5 | 48.70 | +8.20 | **OVER 40.5** | 72.8% |
 | Week 10 | SF @ DAL | 55.5 | 47.51 | -7.99 | **UNDER 55.5** | 72.3% |
 | Week 10 | BUF @ NYJ | 50.5 | 43.26 | -7.24 | **UNDER 50.5** | 70.4% |
-| Week 10 | WAS @ NYG | 41.5 | 46.96 | +5.46 | **OVER 41.5** | 65.7% |
+| Week 10 | WAS @ NYG | 40.5 | 46.96 | +6.46 | **OVER 40.5** | 68.4% |
 | Week 10 | JAX @ TEN | 46.5 | 41.79 | -4.71 | **UNDER 46.5** | 63.6% |
 | Week 10 | LA @ ARI | 39.5 | 43.85 | +4.35 | **OVER 39.5** | 62.6% |
 | Week 10 | PIT @ CIN | 49.5 | 45.16 | -4.34 | **UNDER 49.5** | 62.6% |
 | Week 10 | HOU @ CLE | 40.5 | 44.01 | +3.51 | **OVER 40.5** | 60.2% |
 | Week 10 | NE @ DET | 51.5 | 48.35 | -3.15 | **UNDER 51.5** | 59.2% |
-| Week 10 | KC @ ATL | 45.5 | 43.87 | -1.63 | **UNDER 45.5** | 54.8% |
+| Week 10 | KC @ ATL | 46.5 | 43.87 | -2.63 | **UNDER 46.5** | 57.7% |
 | Week 10 | LAC @ BAL | 38.5 | 39.71 | +1.21 | **OVER 38.5** | 53.6% |
 | Week 10 | CAR @ NO | 48.5 | 49.66 | +1.16 | **OVER 48.5** | 53.4% |
 | Week 11 | TEN @ DAL | 51.5 | 43.66 | -7.84 | **UNDER 51.5** | 71.9% |
