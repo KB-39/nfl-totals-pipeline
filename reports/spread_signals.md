@@ -5,10 +5,10 @@
 | Week | Matchup | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |
 |:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|
 | Week 10 | LA @ ARI | LA 26.3 - 17.6 ARI | **LA** | 73.5% | ARI -9.5 | ARI -8.7 | Fair Line |
-| Week 10 | MIN @ GB | MIN 17.7 - 25.4 GB | **GB** | 71.2% | GB +3.0 | GB +7.7 | **GB +4.7** |
+| Week 10 | MIN @ GB | MIN 17.7 - 25.4 GB | **GB** | 71.2% | GB +2.5 | GB +7.7 | **GB +5.2** |
 | Week 10 | LAC @ BAL | LAC 16.2 - 23.6 BAL | **BAL** | 70.4% | BAL +4.5 | BAL +7.4 | **BAL +2.9** |
 | Week 10 | JAX @ TEN | JAX 24.3 - 17.5 TEN | **JAX** | 68.8% | TEN -10.5 | TEN -6.8 | **TEN +3.7** |
-| Week 10 | SF @ DAL | SF 27.0 - 20.5 DAL | **SF** | 67.9% | DAL -3.5 | DAL -6.4 | **SF +2.9** |
+| Week 10 | SF @ DAL | SF 27.0 - 20.5 DAL | **SF** | 67.9% | DAL -4.5 | DAL -6.4 | Fair Line |
 | Week 10 | MIA @ IND | MIA 16.7 - 22.3 IND | **IND** | 65.7% | IND +3.5 | IND +5.6 | **IND +2.1** |
 | Week 10 | PIT @ CIN | PIT 19.9 - 25.2 CIN | **CIN** | 64.9% | CIN +3.5 | CIN +5.3 | Fair Line |
 | Week 10 | KC @ ATL | KC 24.2 - 19.7 ATL | **KC** | 62.7% | ATL -3.0 | ATL -4.5 | Fair Line |
