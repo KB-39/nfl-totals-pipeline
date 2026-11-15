@@ -4,25 +4,21 @@ import os
 import config
 
 def generate_master_signals():
-    print("Generating Clean Unified Master Dashboard (QB & Debut-Adjusted)...")
+    print("Generating Clean Unified Master Dashboard...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     
-    try:
-        totals_df = pd.read_csv(totals_path)
-        spreads_df = pd.read_csv(spreads_path)
-    except FileNotFoundError:
-        print("Projection files not found. Ensure models have run first.")
-        return
+    totals_df = pd.read_csv(totals_path)
+    spreads_df = pd.read_csv(spreads_path)
 
-    # Filter strictly to the CURRENT ACTIVE WEEK
+    # 1. Target the Active Week
     current_week = spreads_df['week'].min()
     print(f"Targeting active slate: Week {current_week}")
     
     spreads_df = spreads_df[spreads_df['week'] == current_week].copy()
     totals_df = totals_df[totals_df['week'] == current_week].copy()
 
-    # Prevent column collision
+    # 2. Prevent column collision
     cols_to_pull = [
         'game_id', 'total_line', 'projected_fair_total', 
         'market_diff', 'prob_over_market', 'prob_under_market'
@@ -50,16 +46,14 @@ def generate_master_signals():
     for _, row in master_df.iterrows():
         away = row['away_team']
         home = row['home_team']
-        away_qb = row.get('away_qb_display', '')
-        home_qb = row.get('home_qb_display', '')
+        away_qb = row.get('away_qb_display', config.OFFICIAL_STARTERS.get(away, ''))
+        home_qb = row.get('home_qb_display', config.OFFICIAL_STARTERS.get(home, ''))
         
-        # Include QB names and DEBUT badges in the matchup header
         matchup = f"{away} ({away_qb}) @ {home} ({home_qb})"
-        
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
         winner = f"**{row['projected_winner']}** ({row['win_probability'] * 100:.0f}%)"
 
-        # 1. SPREAD DECISION
+        # SPREAD DECISION
         spread_call = "⚪ PASS"
         spread_action_note = None
 
@@ -88,7 +82,7 @@ def generate_master_signals():
         else:
             spread_call = "⚪ PASS (No Line)"
 
-        # 2. TOTAL DECISION
+        # TOTAL DECISION
         total_call = "⚪ PASS"
         total_action_note = None
 
@@ -124,10 +118,10 @@ def generate_master_signals():
             'Total Decision': total_call
         })
 
-    # Generate Markdown Report
+    # Generate Report
     report_path = os.path.join(config.REPORTS_DIR, 'master_signals.md')
     report_content = f"# NFL Master Dashboard — Week {current_week}\n\n"
-    report_content += "Combined mathematical decisions factoring in Automated Depth Charts & Rookie Debut Penalties.\n\n"
+    report_content += "Combined mathematical decisions factoring in Official Starting QBs, Rookie Debuts, Team Efficiency, Domes & Wind.\n\n"
     
     report_content += "## 🎯 Active Model Calls (Edges Detected)\n"
     if len(action_list) == 0:
