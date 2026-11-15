@@ -2,92 +2,185 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from sklearn.linear_model import Ridge
-from sklearn.preprocessing import StandardScaler
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import mean_squared_error, mean_absolute_error, accuracy_score
+from scipy.stats import norm
 import config
 
-def train_spread_models():
-    print("Loading modeling features for Spread & Score Prediction...")
-    data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
-    
+def generate_spread_projections():
+    print("Generating Official 32-Team QB-Adjusted Scores and Spreads...")
+    sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
+    stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
+    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    home_model_path = os.path.join(config.MODEL_DIR, 'home_score_model.pkl')
+    away_model_path = os.path.join(config.MODEL_DIR, 'away_score_model.pkl')
+
     try:
-        df = pd.read_csv(data_path)
+        schedules = pd.read_csv(sched_path)
+        stats = pd.read_csv(stats_path)
+        qb_stats = pd.read_csv(qb_path)
+        with open(home_model_path, 'rb') as f:
+            home_model = pickle.load(f)
+        with open(away_model_path, 'rb') as f:
+            away_model = pickle.load(f)
     except FileNotFoundError:
-        print("modeling_features.csv not found. Run features.py first.")
+        print("Required files not found. Ensure previous steps are complete.")
         return
 
-    df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
+    upcoming_games = schedules[schedules['home_score'].isna()].copy()
+    if len(upcoming_games) == 0:
+        upcoming_games = schedules.tail(16).copy()
 
-    feature_cols = [
-        col for col in df.columns 
+    # Stadium & Weather
+    if 'roof' in upcoming_games.columns:
+        upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
+    else:
+        upcoming_games['is_dome'] = 0
+
+    if 'wind' in upcoming_games.columns:
+        upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
+        upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
+        upcoming_games['wind'] = upcoming_games['wind'].fillna(5.0)
+    else:
+        upcoming_games['wind'] = 0.0
+
+    team_features = [
+        'off_epa_per_play', 'off_snaps', 
+        'off_early_down_success_rate',
+        'off_explosive_rate', 'off_redzone_td_rate',
+        'def_epa_per_play'
+    ]
+    
+    current_team_stats = []
+    for team, team_data in stats.groupby('team'):
+        team_data = team_data.sort_values(by='game_id')
+        recent_games = team_data.tail(config.ROLLING_WINDOW)
+        team_dict = {'team': team}
+        for col in team_features:
+            team_dict[f'rolling_{col}'] = recent_games[col].mean()
+        current_team_stats.append(team_dict)
+    current_df = pd.DataFrame(current_team_stats)
+
+    # Historical QB Database
+    qb_career_dropbacks = qb_stats.groupby('starter_qb')['starter_dropbacks'].sum().to_dict()
+    qb_trailing_epa = {}
+    for qb, qb_data in qb_stats.groupby('starter_qb'):
+        recent_qb = qb_data.sort_values(by='game_id').tail(10)
+        qb_trailing_epa[qb] = recent_qb['starter_epa'].mean()
+
+    # Fallback to last week's starter if unlisted
+    team_latest_starter = {}
+    for team, group in qb_stats.groupby('team'):
+        last_game = group.sort_values(by='game_id').iloc[-1]
+        team_latest_starter[team] = last_game['starter_qb']
+
+    # Map directly from config.OFFICIAL_STARTERS
+    current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna(current_df['team'].map(team_latest_starter))
+
+    ROOKIE_DEBUT_PENALTY = -0.15
+    qb_ratings = []
+    qb_labels = []
+
+    for _, row in current_df.iterrows():
+        qb = row['starter_qb']
+        career_snaps = qb_career_dropbacks.get(qb, 0)
+        
+        if career_snaps < 30:
+            qb_ratings.append(ROOKIE_DEBUT_PENALTY)
+            qb_labels.append(f"{qb} (DEBUT)")
+        else:
+            epa_val = qb_trailing_epa.get(qb, ROOKIE_DEBUT_PENALTY)
+            qb_ratings.append(epa_val)
+            qb_labels.append(qb)
+
+    current_df['rolling_qb_epa'] = qb_ratings
+    current_df['qb_display'] = qb_labels
+
+    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
+
+    # Merge
+    proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
+    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
+
+    proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
+    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
+
+    rolling_model_features = [
+        col for col in proj_data.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ] + ['is_dome', 'wind']
+    ]
+    model_features = rolling_model_features + ['is_dome', 'wind']
+    X_proj = proj_data[model_features]
 
-    train_df = df[df['season'].isin(config.TRAIN_YEARS)].copy()
-    test_df = df[df['season'].isin(config.TEST_YEARS)].copy()
+    proj_data['proj_home_score'] = home_model.predict(X_proj)
+    proj_data['proj_away_score'] = away_model.predict(X_proj)
+    proj_data['proj_margin'] = proj_data['proj_home_score'] - proj_data['proj_away_score']
 
-    X_train = train_df[feature_cols]
-    y_train_home = train_df['home_score']
-    y_train_away = train_df['away_score']
+    SPREAD_STD = 13.8
+    proj_data['home_win_prob'] = norm.cdf(proj_data['proj_margin'], loc=0, scale=SPREAD_STD)
+    proj_data['away_win_prob'] = 1 - proj_data['home_win_prob']
 
-    X_test = test_df[feature_cols]
-    y_test_home = test_df['home_score']
-    y_test_away = test_df['away_score']
+    proj_data['projected_winner'] = np.where(
+        proj_data['proj_margin'] >= 0, 
+        proj_data['home_team'], 
+        proj_data['away_team']
+    )
+    proj_data['win_probability'] = np.where(
+        proj_data['proj_margin'] >= 0, 
+        proj_data['home_win_prob'], 
+        proj_data['away_win_prob']
+    )
 
-    print(f"Training Home and Away scoring models on {len(train_df)} games...")
+    if 'spread_line' in proj_data.columns:
+        proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
+        proj_data['spread_diff'] = proj_data['proj_margin'] - proj_data['spread_line']
+    else:
+        proj_data['spread_line'] = np.nan
+        proj_data['spread_diff'] = np.nan
 
-    home_model = Pipeline([
-        ('scaler', StandardScaler()),
-        ('ridge', Ridge(alpha=10.0))
-    ])
-    home_model.fit(X_train, y_train_home)
+    out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
+    proj_data.to_csv(out_csv, index=False)
 
-    away_model = Pipeline([
-        ('scaler', StandardScaler()),
-        ('ridge', Ridge(alpha=10.0))
-    ])
-    away_model.fit(X_train, y_train_away)
+    report_path = os.path.join(config.REPORTS_DIR, 'spread_signals.md')
+    report_content = "# Projected Scores, Spreads & Win Probabilities (Official Starters)\n\n"
+    report_content += "Automated projections factoring in Official Starting QBs, Rookie Debuts, Team Efficiency, Domes & Wind.\n\n"
+    report_content += "| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
+    report_content += "|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|\n"
 
-    with open(os.path.join(config.MODEL_DIR, 'home_score_model.pkl'), 'wb') as f:
-        pickle.dump(home_model, f)
-    with open(os.path.join(config.MODEL_DIR, 'away_score_model.pkl'), 'wb') as f:
-        pickle.dump(away_model, f)
+    proj_data = proj_data.sort_values(by=['week', 'win_probability'], ascending=[True, False])
 
-    # Evaluation on Test Set
-    test_df['pred_home_score'] = home_model.predict(X_test)
-    test_df['pred_away_score'] = away_model.predict(X_test)
-    test_df['actual_margin'] = test_df['home_score'] - test_df['away_score']
-    test_df['pred_margin'] = test_df['pred_home_score'] - test_df['pred_away_score']
+    for index, row in proj_data.iterrows():
+        week_val = int(row['week']) if pd.notnull(row['week']) else 0
+        matchup = f"{row['away_team']} ({row['away_qb_display']}) @ {row['home_team']} ({row['home_qb_display']})"
+        
+        proj_score = f"{row['away_team']} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {row['home_team']}"
+        winner = f"**{row['projected_winner']}**"
+        win_prob = f"{row['win_probability'] * 100:.1f}%"
 
-    actual_winner = (test_df['actual_margin'] > 0).astype(int)
-    predicted_winner = (test_df['pred_margin'] > 0).astype(int)
-    win_accuracy = accuracy_score(actual_winner, predicted_winner)
+        m_margin = row['proj_margin']
+        model_spread = f"{row['home_team']} {m_margin:+.1f}"
 
-    margin_mae = mean_absolute_error(test_df['actual_margin'], test_df['pred_margin'])
-    home_rmse = np.sqrt(mean_squared_error(test_df['home_score'], test_df['pred_home_score']))
-    away_rmse = np.sqrt(mean_squared_error(test_df['away_score'], test_df['pred_away_score']))
+        if pd.notnull(row['spread_line']):
+            mkt_margin = row['spread_line']
+            mkt_spread = f"{row['home_team']} {mkt_margin:+.1f}"
+            diff = row['spread_diff']
 
-    report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
-    report_content = f"""# Spread & Projected Score Model Evaluation
+            if diff >= 2.0:
+                edge = f"**{row['home_team']} {diff:+.1f}**"
+            elif diff <= -2.0:
+                edge = f"**{row['away_team']} {-diff:+.1f}**"
+            else:
+                edge = "Fair Line"
+        else:
+            mkt_spread = "N/A"
+            edge = "No Line"
 
-## Setup
-- **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
-- **Testing Seasons:** {config.TEST_YEARS} ({len(test_df)} games)
+        report_content += f"| Week {week_val} | {matchup} | {proj_score} | {winner} | {win_prob} | {mkt_spread} | {model_spread} | {edge} |\n"
 
-## Mathematical Performance
-| Metric | Model Result |
-|--------|:------------:|
-| **Straight-Up Winner Accuracy** | **{win_accuracy * 100:.1f}%** |
-| **Point Differential MAE** | {margin_mae:.2f} points |
-| **Home Score RMSE** | {home_rmse:.2f} points |
-| **Away Score RMSE** | {away_rmse:.2f} points |
-"""
     with open(report_path, 'w') as f:
         f.write(report_content)
 
-    print(f"Spread models trained! Evaluation written: {report_path}")
+    print(f"Spread projections written: {report_path}")
 
 if __name__ == "__main__":
-    train_spread_models()
+    generate_spread_projections()
