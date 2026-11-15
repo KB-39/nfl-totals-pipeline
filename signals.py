@@ -4,7 +4,7 @@ import os
 import config
 
 def generate_master_signals():
-    print("Generating Clean Unified Master Dashboard (Current Week Only)...")
+    print("Generating Clean Unified Master Dashboard (QB & Debut-Adjusted)...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     
@@ -15,21 +15,20 @@ def generate_master_signals():
         print("Projection files not found. Ensure models have run first.")
         return
 
-    # 1. Filter strictly to the CURRENT ACTIVE WEEK (e.g. Week 10)
+    # Filter strictly to the CURRENT ACTIVE WEEK
     current_week = spreads_df['week'].min()
     print(f"Targeting active slate: Week {current_week}")
     
     spreads_df = spreads_df[spreads_df['week'] == current_week].copy()
     totals_df = totals_df[totals_df['week'] == current_week].copy()
 
-    # 2. Prevent column collision (_x / _y bug)
+    # Prevent column collision
     cols_to_pull = [
         'game_id', 'total_line', 'projected_fair_total', 
         'market_diff', 'prob_over_market', 'prob_under_market'
     ]
     existing_pull = [c for c in cols_to_pull if c in totals_df.columns]
     
-    # Drop any overlapping columns from spreads_df before merging
     overlap = [c for c in existing_pull if c in spreads_df.columns and c != 'game_id']
     spreads_clean = spreads_df.drop(columns=overlap)
     
@@ -40,11 +39,10 @@ def generate_master_signals():
         how='inner'
     )
 
-    # Sort by highest win probability
     master_df = master_df.sort_values(by=['win_probability'], ascending=False)
 
-    SPREAD_EDGE_THRESHOLD = 2.0  # Discrepancy >= 2.0 points
-    TOTAL_PROB_THRESHOLD = 0.53  # Probability >= 53%
+    SPREAD_EDGE_THRESHOLD = 2.0
+    TOTAL_PROB_THRESHOLD = 0.53
 
     action_list = []
     table_rows = []
@@ -52,14 +50,16 @@ def generate_master_signals():
     for _, row in master_df.iterrows():
         away = row['away_team']
         home = row['home_team']
-        matchup = f"{away} @ {home}"
+        away_qb = row.get('away_qb_display', '')
+        home_qb = row.get('home_qb_display', '')
+        
+        # Include QB names and DEBUT badges in the matchup header
+        matchup = f"{away} ({away_qb}) @ {home} ({home_qb})"
         
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
         winner = f"**{row['projected_winner']}** ({row['win_probability'] * 100:.0f}%)"
 
-        # -------------------------------------------------------------
         # 1. SPREAD DECISION
-        # -------------------------------------------------------------
         spread_call = "⚪ PASS"
         spread_action_note = None
 
@@ -67,7 +67,6 @@ def generate_master_signals():
             diff = row['spread_diff']
             mkt_margin = row['spread_line']
             
-            # Format actual market spread lines for clarity
             if mkt_margin > 0:
                 mkt_home = f"{home} -{abs(mkt_margin):.1f}"
                 mkt_away = f"{away} +{abs(mkt_margin):.1f}"
@@ -89,9 +88,7 @@ def generate_master_signals():
         else:
             spread_call = "⚪ PASS (No Line)"
 
-        # -------------------------------------------------------------
         # 2. TOTAL DECISION
-        # -------------------------------------------------------------
         total_call = "⚪ PASS"
         total_action_note = None
 
@@ -111,7 +108,6 @@ def generate_master_signals():
         else:
             total_call = "⚪ PASS (No Line)"
 
-        # Compile Actions
         if spread_action_note or total_action_note:
             actions = []
             if spread_action_note:
@@ -130,11 +126,9 @@ def generate_master_signals():
 
     # Generate Markdown Report
     report_path = os.path.join(config.REPORTS_DIR, 'master_signals.md')
-    
     report_content = f"# NFL Master Dashboard — Week {current_week}\n\n"
-    report_content += "Combined mathematical decisions for Spreads, Totals, and Projected Scores.\n\n"
+    report_content += "Combined mathematical decisions factoring in Automated Depth Charts & Rookie Debut Penalties.\n\n"
     
-    # 1. Quick Action Dashboard
     report_content += "## 🎯 Active Model Calls (Edges Detected)\n"
     if len(action_list) == 0:
         report_content += "*No major edges detected this week. Lines are priced efficiently.*\n\n"
@@ -143,10 +137,9 @@ def generate_master_signals():
             report_content += f"{action}\n"
         report_content += "\n"
 
-    # 2. Master Table (Current Week Only)
     report_content += f"## 📊 Week {current_week} Full Slate\n\n"
-    report_content += "| Matchup | Projected Score | Projected Winner | Spread Decision | Total Decision |\n"
-    report_content += "|---------|:---------------------:|:----------------:|:---------------:|:--------------:|\n"
+    report_content += "| Matchup (Starting QBs) | Projected Score | Projected Winner | Spread Decision | Total Decision |\n"
+    report_content += "|------------------------|:---------------------:|:----------------:|:---------------:|:--------------:|\n"
     
     for r in table_rows:
         report_content += f"| {r['Matchup']} | {r['Projected Score']} | {r['Projected Winner']} | {r['Spread Decision']} | {r['Total Decision']} |\n"
