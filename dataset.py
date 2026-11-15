@@ -82,9 +82,28 @@ def build_dataset():
     def_stats_df = pd.DataFrame(def_game_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # 5. Save Datasets
+    # 5. Extract Individual QB Stats (Career Dropbacks & Historical EPA)
+    print("Extracting individual quarterback efficiency and volume...")
+    pbp_pass = pbp[(pbp['play_type'] == 'pass') & (pbp['posteam'].notnull()) & (pbp['passer_player_name'].notnull())].copy()
+    
+    qb_game_stats = []
+    for (game_id, team), group in pbp_pass.groupby(['game_id', 'posteam']):
+        top_qb = group['passer_player_name'].value_counts().index[0]
+        qb_plays = group[group['passer_player_name'] == top_qb]
+        
+        qb_game_stats.append({
+            'game_id': game_id,
+            'team': team,
+            'starter_qb': top_qb,
+            'starter_epa': qb_plays['epa'].mean(),
+            'starter_dropbacks': len(qb_plays)
+        })
+    qb_stats_df = pd.DataFrame(qb_game_stats)
+
+    # 6. Save Base Datasets
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
+    qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
     print(f"Data saved successfully to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
