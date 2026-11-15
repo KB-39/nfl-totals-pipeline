@@ -12,6 +12,12 @@ def generate_spread_projections():
     home_model_path = os.path.join(config.MODEL_DIR, 'home_score_model.pkl')
     away_model_path = os.path.join(config.MODEL_DIR, 'away_score_model.pkl')
 
+    # Self-Healing: If model files are missing, train them right now!
+    if not os.path.exists(home_model_path) or not os.path.exists(away_model_path):
+        print("Models not found on disk. Training models on the fly...")
+        import spread_model
+        spread_model.train_spread_models()
+
     schedules = pd.read_csv(sched_path)
     stats = pd.read_csv(stats_path)
     with open(home_model_path, 'rb') as f:
@@ -56,7 +62,7 @@ def generate_spread_projections():
     # 1. Map Official 32-Team Starting QBs
     current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna('Backup')
 
-    # 2. Historical QB Trailing EPA (Resilient: never crashes if file is missing)
+    # 2. Historical QB Trailing EPA
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     qb_trailing_epa = {}
     qb_career_dropbacks = {}
@@ -78,7 +84,6 @@ def generate_spread_projections():
         qb = row['starter_qb']
         career_snaps = qb_career_dropbacks.get(qb, 0)
         
-        # Detect rookies / debut QBs
         if career_snaps < 30 and qb in ['F.Mendoza', 'C.Beck', 'K.McCord', 'T.Shough', 'C.Ward']:
             qb_ratings.append(ROOKIE_DEBUT_PENALTY)
             qb_labels.append(f"{qb} (DEBUT)")
@@ -101,7 +106,7 @@ def generate_spread_projections():
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
 
-    # 3. Adaptive Feature Inspector (Prevents Feature Mismatch Bugs)
+    # 3. Adaptive Feature Inspector
     team_model_cols = [
         col for col in proj_data.columns 
         if (col.startswith('home_rolling_') or col.startswith('away_rolling_')) 
