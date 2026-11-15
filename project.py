@@ -80,16 +80,13 @@ def generate_projections():
         qb = row['starter_qb']
         career_snaps = qb_career_dropbacks.get(qb, 0)
         
-        # If fewer than 30 career dropbacks -> Flag as DEBUT & Apply Penalty
         if career_snaps < 30:
             qb_ratings.append(ROOKIE_DEBUT_PENALTY)
             qb_labels.append(f"{qb} (DEBUT)")
-            print(f" -> 🚨 DEBUT DETECTED: {row['team']} starting {qb} (-0.15 EPA penalty).")
         else:
             epa_val = qb_trailing_epa.get(qb, ROOKIE_DEBUT_PENALTY)
             qb_ratings.append(epa_val)
             qb_labels.append(qb)
-            print(f" -> VERIFIED STARTER: {row['team']} starting {qb} (Trailing EPA: {epa_val:+.3f})")
 
     current_df['rolling_qb_epa'] = qb_ratings
     current_df['qb_display'] = qb_labels
@@ -140,7 +137,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! Official 32-team QB totals projections saved: {out_path}")
+    print(f"Success! Official QB totals saved: {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
