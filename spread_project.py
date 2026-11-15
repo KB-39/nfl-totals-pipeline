@@ -111,6 +111,7 @@ def generate_spread_projections():
         qb = row['starter_qb']
         career_snaps = qb_career_dropbacks.get(qb, 0)
         
+        # Detect debut if fewer than 30 career dropbacks
         if career_snaps < 30:
             qb_ratings.append(ROOKIE_DEBUT_PENALTY)
             qb_labels.append(f"{qb} (DEBUT)")
@@ -147,4 +148,70 @@ def generate_spread_projections():
 
     SPREAD_STD = 13.8
     proj_data['home_win_prob'] = norm.cdf(proj_data['proj_margin'], loc=0, scale=SPREAD_STD)
-    proj_data['away_win_prob
+    proj_data['away_win_prob'] = 1 - proj_data['home_win_prob']
+
+    proj_data['projected_winner'] = np.where(
+        proj_data['proj_margin'] >= 0, 
+        proj_data['home_team'], 
+        proj_data['away_team']
+    )
+    proj_data['win_probability'] = np.where(
+        proj_data['proj_margin'] >= 0, 
+        proj_data['home_win_prob'], 
+        proj_data['away_win_prob']
+    )
+
+    if 'spread_line' in proj_data.columns:
+        proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
+        proj_data['spread_diff'] = proj_data['proj_margin'] - proj_data['spread_line']
+    else:
+        proj_data['spread_line'] = np.nan
+        proj_data['spread_diff'] = np.nan
+
+    out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
+    proj_data.to_csv(out_csv, index=False)
+
+    # Generate Markdown Report
+    report_path = os.path.join(config.REPORTS_DIR, 'spread_signals.md')
+    report_content = "# Projected Scores, Spreads & Win Probabilities (QB & Debut-Adjusted)\n\n"
+    report_content += "Automated projections factoring in Live QB Depth Charts, Rookie Debuts, Team Efficiency, Domes & Wind.\n\n"
+    report_content += "| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
+    report_content += "|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|\n"
+
+    proj_data = proj_data.sort_values(by=['week', 'win_probability'], ascending=[True, False])
+
+    for index, row in proj_data.iterrows():
+        week_val = int(row['week']) if pd.notnull(row['week']) else 0
+        matchup = f"{row['away_team']} ({row['away_qb_display']}) @ {row['home_team']} ({row['home_qb_display']})"
+        
+        proj_score = f"{row['away_team']} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {row['home_team']}"
+        winner = f"**{row['projected_winner']}**"
+        win_prob = f"{row['win_probability'] * 100:.1f}%"
+
+        m_margin = row['proj_margin']
+        model_spread = f"{row['home_team']} {m_margin:+.1f}"
+
+        if pd.notnull(row['spread_line']):
+            mkt_margin = row['spread_line']
+            mkt_spread = f"{row['home_team']} {mkt_margin:+.1f}"
+            diff = row['spread_diff']
+
+            if diff >= 2.0:
+                edge = f"**{row['home_team']} {diff:+.1f}**"
+            elif diff <= -2.0:
+                edge = f"**{row['away_team']} {-diff:+.1f}**"
+            else:
+                edge = "Fair Line"
+        else:
+            mkt_spread = "N/A"
+            edge = "No Line"
+
+        report_content += f"| Week {week_val} | {matchup} | {proj_score} | {winner} | {win_prob} | {mkt_spread} | {model_spread} | {edge} |\n"
+
+    with open(report_path, 'w') as f:
+        f.write(report_content)
+
+    print(f"QB-adjusted spread projections written: {report_path}")
+
+if __name__ == "__main__":
+    generate_spread_projections()
