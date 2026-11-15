@@ -35,17 +35,20 @@ jobs:
         python model.py
         python project.py
         python forward_log.py
-        python signals.py
 
     - name: Run Phase 3 (Spread Model & Projected Scores)
       run: |
         python spread_model.py
         python spread_project.py
 
+    - name: Run Phase 4 (Master Unified Dashboard)
+      run: |
+        python signals.py
+
     - name: Commit and Push Reports
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/
-        git commit -m "Automated Pipeline Run: Updated Totals & Spreads" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Updated Master Dashboard" || echo "No changes to commit"
         git push
