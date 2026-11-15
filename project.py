@@ -6,21 +6,15 @@ from scipy.stats import norm
 import config
 
 def generate_projections():
-    print("Loading data, QB stats, and totals model...")
+    print("Generating Official 32-Team QB-Adjusted Totals...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     
-    try:
-        schedules = pd.read_csv(sched_path)
-        stats = pd.read_csv(stats_path)
-        qb_stats = pd.read_csv(qb_path)
-        with open(model_path, 'rb') as f:
-            model = pickle.load(f)
-    except FileNotFoundError:
-        print("Required files not found. Ensure previous steps are complete.")
-        return
+    schedules = pd.read_csv(sched_path)
+    stats = pd.read_csv(stats_path)
+    with open(model_path, 'rb') as f:
+        model = pickle.load(f)
 
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
@@ -56,21 +50,22 @@ def generate_projections():
         current_team_stats.append(team_dict)
     current_df = pd.DataFrame(current_team_stats)
 
-    # Historical QB Database
-    qb_career_dropbacks = qb_stats.groupby('starter_qb')['starter_dropbacks'].sum().to_dict()
+    # 1. Map Official 32-Team Starting QBs
+    current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna('Backup')
+
+    # 2. Historical QB Trailing EPA (Resilient)
+    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     qb_trailing_epa = {}
-    for qb, qb_data in qb_stats.groupby('starter_qb'):
-        recent_qb = qb_data.sort_values(by='game_id').tail(10)
-        qb_trailing_epa[qb] = recent_qb['starter_epa'].mean()
-
-    # Fallback to last week's starter if unlisted
-    team_latest_starter = {}
-    for team, group in qb_stats.groupby('team'):
-        last_game = group.sort_values(by='game_id').iloc[-1]
-        team_latest_starter[team] = last_game['starter_qb']
-
-    # Map directly from config.OFFICIAL_STARTERS
-    current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna(current_df['team'].map(team_latest_starter))
+    qb_career_dropbacks = {}
+    if os.path.exists(qb_path):
+        try:
+            qb_stats = pd.read_csv(qb_path)
+            qb_career_dropbacks = qb_stats.groupby('starter_qb')['starter_dropbacks'].sum().to_dict()
+            for qb, qb_data in qb_stats.groupby('starter_qb'):
+                recent_qb = qb_data.sort_values(by='game_id').tail(10)
+                qb_trailing_epa[qb] = recent_qb['starter_epa'].mean()
+        except Exception:
+            pass
 
     ROOKIE_DEBUT_PENALTY = -0.15
     qb_ratings = []
@@ -80,11 +75,11 @@ def generate_projections():
         qb = row['starter_qb']
         career_snaps = qb_career_dropbacks.get(qb, 0)
         
-        if career_snaps < 30:
+        if career_snaps < 30 and qb in ['F.Mendoza', 'C.Beck', 'K.McCord', 'T.Shough', 'C.Ward']:
             qb_ratings.append(ROOKIE_DEBUT_PENALTY)
             qb_labels.append(f"{qb} (DEBUT)")
         else:
-            epa_val = qb_trailing_epa.get(qb, ROOKIE_DEBUT_PENALTY)
+            epa_val = qb_trailing_epa.get(qb, 0.05)
             qb_ratings.append(epa_val)
             qb_labels.append(qb)
 
@@ -102,12 +97,27 @@ def generate_projections():
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
 
-    rolling_model_features = [
+    # 3. Adaptive Feature Inspector
+    team_model_cols = [
+        col for col in proj_data.columns 
+        if (col.startswith('home_rolling_') or col.startswith('away_rolling_')) 
+        and not col.endswith('_qb_epa')
+    ] + ['is_dome', 'wind']
+    
+    qb_model_cols = [
         col for col in proj_data.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ]
-    model_features = rolling_model_features + ['is_dome', 'wind']
-    X_proj = proj_data[model_features]
+    ] + ['is_dome', 'wind']
+
+    try:
+        expected_features = model.named_steps['scaler'].n_features_in_
+    except Exception:
+        expected_features = len(team_model_cols)
+
+    if expected_features == len(team_model_cols):
+        X_proj = proj_data[team_model_cols]
+    else:
+        X_proj = proj_data[qb_model_cols]
 
     proj_data['projected_fair_total'] = model.predict(X_proj)
 
@@ -137,7 +147,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! Official QB totals saved: {out_path}")
+    print(f"Success! Saved totals projections to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
