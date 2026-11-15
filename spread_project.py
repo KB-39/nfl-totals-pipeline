@@ -1,4 +1,3 @@
-import nfl_data_py as nfl
 import pandas as pd
 import numpy as np
 import os
@@ -6,33 +5,8 @@ import pickle
 from scipy.stats import norm
 import config
 
-def get_automated_depth_chart_starters(year, fallback_starters):
-    """Automatically pulls the live NFL depth charts to detect current QB1s."""
-    starters = dict(fallback_starters)
-    try:
-        dc = nfl.import_depth_charts([year])
-        team_col = [c for c in ['club_code', 'team'] if c in dc.columns][0]
-        pos_col = [c for c in ['pos_name', 'pos_abb', 'position'] if c in dc.columns][0]
-        rank_col = [c for c in ['pos_rank', 'depth_team', 'rank'] if c in dc.columns][0]
-        name_col = [c for c in ['player_name', 'full_name', 'name'] if c in dc.columns][0]
-
-        qb_dc = dc[(dc[pos_col].astype(str).str.upper() == 'QB') & (dc[rank_col].astype(str) == '1')].copy()
-        
-        for _, row in qb_dc.iterrows():
-            t = str(row[team_col]).strip()
-            raw_name = str(row[name_col]).strip()
-            parts = raw_name.split()
-            if len(parts) >= 2:
-                formatted_name = f"{parts[0][0]}.{parts[-1]}"
-            else:
-                formatted_name = raw_name
-            starters[t] = formatted_name
-    except Exception:
-        pass
-    return starters
-
 def generate_spread_projections():
-    print("Generating Automated QB-Adjusted Scores and Spreads...")
+    print("Generating Official 32-Team QB-Adjusted Scores and Spreads...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -68,7 +42,6 @@ def generate_spread_projections():
     else:
         upcoming_games['wind'] = 0.0
 
-    # Team Stats
     team_features = [
         'off_epa_per_play', 'off_snaps', 
         'off_early_down_success_rate',
@@ -86,32 +59,30 @@ def generate_spread_projections():
         current_team_stats.append(team_dict)
     current_df = pd.DataFrame(current_team_stats)
 
-    # QB Database
+    # Historical QB Database
     qb_career_dropbacks = qb_stats.groupby('starter_qb')['starter_dropbacks'].sum().to_dict()
     qb_trailing_epa = {}
     for qb, qb_data in qb_stats.groupby('starter_qb'):
         recent_qb = qb_data.sort_values(by='game_id').tail(10)
         qb_trailing_epa[qb] = recent_qb['starter_epa'].mean()
 
+    # Fallback to last week's starter if unlisted
     team_latest_starter = {}
     for team, group in qb_stats.groupby('team'):
         last_game = group.sort_values(by='game_id').iloc[-1]
         team_latest_starter[team] = last_game['starter_qb']
 
-    # AUTOMATED LIVE DEPTH CHART LOOKUP
-    current_year = max(config.DATA_YEARS)
-    live_starters = get_automated_depth_chart_starters(current_year, team_latest_starter)
+    # Map directly from config.OFFICIAL_STARTERS
+    current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna(current_df['team'].map(team_latest_starter))
 
     ROOKIE_DEBUT_PENALTY = -0.15
-    current_df['starter_qb'] = current_df['team'].map(live_starters)
-    
     qb_ratings = []
     qb_labels = []
+
     for _, row in current_df.iterrows():
         qb = row['starter_qb']
         career_snaps = qb_career_dropbacks.get(qb, 0)
         
-        # Detect debut if fewer than 30 career dropbacks
         if career_snaps < 30:
             qb_ratings.append(ROOKIE_DEBUT_PENALTY)
             qb_labels.append(f"{qb} (DEBUT)")
@@ -141,7 +112,7 @@ def generate_spread_projections():
     model_features = rolling_model_features + ['is_dome', 'wind']
     X_proj = proj_data[model_features]
 
-    # Score & Spread Predictions
+    # Predict Scores
     proj_data['proj_home_score'] = home_model.predict(X_proj)
     proj_data['proj_away_score'] = away_model.predict(X_proj)
     proj_data['proj_margin'] = proj_data['proj_home_score'] - proj_data['proj_away_score']
@@ -171,10 +142,9 @@ def generate_spread_projections():
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
 
-    # Generate Markdown Report
     report_path = os.path.join(config.REPORTS_DIR, 'spread_signals.md')
-    report_content = "# Projected Scores, Spreads & Win Probabilities (QB & Debut-Adjusted)\n\n"
-    report_content += "Automated projections factoring in Live QB Depth Charts, Rookie Debuts, Team Efficiency, Domes & Wind.\n\n"
+    report_content = "# Projected Scores, Spreads & Win Probabilities (Official Starters)\n\n"
+    report_content += "Automated projections factoring in Official Starting QBs, Rookie Debuts, Team Efficiency, Domes & Wind.\n\n"
     report_content += "| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |\n"
     report_content += "|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|\n"
 
@@ -211,7 +181,7 @@ def generate_spread_projections():
     with open(report_path, 'w') as f:
         f.write(report_content)
 
-    print(f"QB-adjusted spread projections written: {report_path}")
+    print(f"Spread projections written: {report_path}")
 
 if __name__ == "__main__":
     generate_spread_projections()
