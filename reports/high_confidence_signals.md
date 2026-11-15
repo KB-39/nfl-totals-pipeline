@@ -7,14 +7,15 @@ Comparing the Model's purely mathematical projections against the Market Consens
 | Week 10 | SEA @ LV | 40.5 | 48.70 | +8.20 | **OVER 40.5** | 72.8% |
 | Week 10 | SF @ DAL | 55.5 | 47.51 | -7.99 | **UNDER 55.5** | 72.3% |
 | Week 10 | BUF @ NYJ | 50.5 | 43.26 | -7.24 | **UNDER 50.5** | 70.4% |
-| Week 10 | JAX @ TEN | 46.5 | 41.79 | -4.71 | **UNDER 46.5** | 63.6% |
-| Week 10 | LA @ ARI | 39.5 | 43.85 | +4.35 | **OVER 39.5** | 62.6% |
+| Week 10 | LA @ ARI | 38.5 | 43.85 | +5.35 | **OVER 38.5** | 65.4% |
 | Week 10 | PIT @ CIN | 49.5 | 45.16 | -4.34 | **UNDER 49.5** | 62.6% |
+| Week 10 | JAX @ TEN | 45.5 | 41.79 | -3.71 | **UNDER 45.5** | 60.8% |
 | Week 10 | KC @ ATL | 47.5 | 43.87 | -3.63 | **UNDER 47.5** | 60.6% |
-| Week 10 | HOU @ CLE | 40.5 | 44.01 | +3.51 | **OVER 40.5** | 60.2% |
+| Week 10 | HOU @ CLE | 41.5 | 44.01 | +2.51 | **OVER 41.5** | 57.4% |
+| Week 10 | NE @ DET | 50.5 | 48.35 | -2.15 | **UNDER 50.5** | 56.3% |
+| Week 10 | MIA @ IND | 37.5 | 38.99 | +1.49 | **OVER 37.5** | 54.4% |
 | Week 10 | LAC @ BAL | 38.5 | 39.71 | +1.21 | **OVER 38.5** | 53.6% |
 | Week 10 | CAR @ NO | 48.5 | 49.66 | +1.16 | **OVER 48.5** | 53.4% |
-| Week 10 | NE @ DET | 49.5 | 48.35 | -1.15 | **UNDER 49.5** | 53.4% |
 | Week 11 | TEN @ DAL | 51.5 | 43.66 | -7.84 | **UNDER 51.5** | 71.9% |
 | Week 11 | CIN @ WAS | 51.5 | 46.70 | -4.80 | **UNDER 51.5** | 63.9% |
 | Week 11 | NO @ CHI | 48.5 | 43.72 | -4.78 | **UNDER 48.5** | 63.8% |
@@ -25,8 +26,8 @@ Comparing the Model's purely mathematical projections against the Market Consens
 | Week 11 | ARI @ KC | 42.5 | 44.39 | +1.89 | **OVER 42.5** | 55.6% |
 | Week 11 | NYJ @ LAC | 42.5 | 44.35 | +1.85 | **OVER 42.5** | 55.4% |
 | Week 11 | IND @ HOU | 44.5 | 46.25 | +1.75 | **OVER 44.5** | 55.1% |
-| Week 11 | TB @ DET | 47.5 | 45.82 | -1.68 | **UNDER 47.5** | 54.9% |
 | Week 11 | MIA @ BUF | 46.5 | 45.21 | -1.29 | **UNDER 46.5** | 53.8% |
+| Week 11 | TB @ DET | N/A | 45.82 | N/A | **No Market Line Yet** | N/A |
 | Week 12 | NE @ LAC | N/A | 46.68 | N/A | **No Market Line Yet** | N/A |
 | Week 12 | CHI @ DET | N/A | 48.38 | N/A | **No Market Line Yet** | N/A |
 | Week 12 | TEN @ JAX | N/A | 43.90 | N/A | **No Market Line Yet** | N/A |

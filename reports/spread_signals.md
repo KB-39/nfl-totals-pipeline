@@ -9,12 +9,12 @@
 | Week 10 | LAC @ BAL | LAC 16.2 - 23.6 BAL | **BAL** | 70.4% | BAL +4.5 | BAL +7.4 | **BAL +2.9** |
 | Week 10 | JAX @ TEN | JAX 24.3 - 17.5 TEN | **JAX** | 68.8% | TEN -10.5 | TEN -6.8 | **TEN +3.7** |
 | Week 10 | SF @ DAL | SF 27.0 - 20.5 DAL | **SF** | 67.9% | DAL -4.5 | DAL -6.4 | Fair Line |
-| Week 10 | MIA @ IND | MIA 16.7 - 22.3 IND | **IND** | 65.7% | IND +3.5 | IND +5.6 | **IND +2.1** |
+| Week 10 | MIA @ IND | MIA 16.7 - 22.3 IND | **IND** | 65.7% | IND +4.5 | IND +5.6 | Fair Line |
 | Week 10 | PIT @ CIN | PIT 19.9 - 25.2 CIN | **CIN** | 64.9% | CIN +3.5 | CIN +5.3 | Fair Line |
 | Week 10 | KC @ ATL | KC 24.2 - 19.7 ATL | **KC** | 62.7% | ATL -3.0 | ATL -4.5 | Fair Line |
 | Week 10 | BUF @ NYJ | BUF 23.2 - 20.1 NYJ | **BUF** | 58.9% | NYJ -8.5 | NYJ -3.1 | **NYJ +5.4** |
 | Week 10 | SEA @ LV | SEA 25.6 - 23.1 LV | **SEA** | 57.0% | LV -6.5 | LV -2.4 | **LV +4.1** |
-| Week 10 | CAR @ NO | CAR 25.9 - 23.7 NO | **CAR** | 56.2% | NO +2.5 | NO -2.2 | **CAR +4.7** |
+| Week 10 | CAR @ NO | CAR 25.9 - 23.7 NO | **CAR** | 56.2% | NO +1.5 | NO -2.2 | **CAR +3.7** |
 | Week 10 | NE @ DET | NE 23.4 - 25.0 DET | **DET** | 54.5% | DET +2.5 | DET +1.6 | Fair Line |
 | Week 10 | HOU @ CLE | HOU 22.0 - 22.0 CLE | **CLE** | 50.2% | CLE -4.5 | CLE +0.1 | **CLE +4.6** |
 | Week 11 | MIN @ SF | MIN 13.9 - 27.8 SF | **SF** | 84.3% | SF +3.5 | SF +13.9 | **SF +10.4** |
@@ -29,7 +29,7 @@
 | Week 11 | CIN @ WAS | CIN 25.7 - 21.0 WAS | **CIN** | 63.3% | WAS -3.5 | WAS -4.7 | Fair Line |
 | Week 11 | NYJ @ LAC | NYJ 24.3 - 20.0 LAC | **NYJ** | 62.1% | LAC +1.5 | LAC -4.3 | **NYJ +5.8** |
 | Week 11 | BAL @ CAR | BAL 20.7 - 24.3 CAR | **CAR** | 60.3% | CAR +1.5 | CAR +3.6 | **CAR +2.1** |
-| Week 11 | TB @ DET | TB 21.4 - 24.4 DET | **DET** | 58.7% | DET +3.5 | DET +3.0 | Fair Line |
+| Week 11 | TB @ DET | TB 21.4 - 24.4 DET | **DET** | 58.7% | N/A | DET +3.0 | No Line |
 | Week 12 | TEN @ JAX | TEN 14.8 - 29.1 JAX | **JAX** | 85.1% | N/A | JAX +14.4 | No Line |
 | Week 12 | NO @ CIN | NO 17.3 - 28.2 CIN | **CIN** | 78.5% | N/A | CIN +10.9 | No Line |
 | Week 12 | SEA @ SF | SEA 17.4 - 27.9 SF | **SF** | 77.8% | N/A | SF +10.6 | No Line |
