@@ -7,7 +7,7 @@
 ## Mathematical Performance
 | Metric | Model Result |
 |--------|:------------:|
-| **Straight-Up Winner Accuracy** | **63.1%** |
-| **Point Differential MAE** | 10.18 points |
-| **Home Score RMSE** | 9.27 points |
-| **Away Score RMSE** | 9.49 points |
+| **Straight-Up Winner Accuracy** | **63.7%** |
+| **Point Differential MAE** | 10.04 points |
+| **Home Score RMSE** | 9.16 points |
+| **Away Score RMSE** | 9.34 points |

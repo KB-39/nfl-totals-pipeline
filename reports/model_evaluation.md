@@ -9,23 +9,25 @@
 | Metric | RMSE |
 |--------|:----:|
 | **Naive Baseline** | 13.6036 |
-| **Ridge Model** | 13.4138 |
+| **Ridge Model** | 13.2550 |
 
-**Improvement:** 0.1898 points per game.
+**Improvement:** 0.3486 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Feature Weights
-- **home_rolling_off_epa_per_play:** +1.8559
-- **home_rolling_off_snaps:** +0.3434
-- **home_rolling_off_early_down_success_rate:** -1.2480
-- **home_rolling_off_explosive_rate:** +1.0942
-- **home_rolling_off_redzone_td_rate:** +0.5146
-- **home_rolling_def_epa_per_play:** +0.2440
-- **away_rolling_off_epa_per_play:** +0.3839
-- **away_rolling_off_snaps:** +0.7626
-- **away_rolling_off_early_down_success_rate:** +0.4811
-- **away_rolling_off_explosive_rate:** +0.3771
-- **away_rolling_off_redzone_td_rate:** +0.5384
-- **away_rolling_def_epa_per_play:** +0.3235
-- **is_dome:** +1.2505
-- **wind:** -1.2071
+- **home_rolling_off_epa_per_play:** +0.9793
+- **home_rolling_off_snaps:** +0.3859
+- **home_rolling_off_early_down_success_rate:** -1.1508
+- **home_rolling_off_explosive_rate:** +1.0135
+- **home_rolling_off_redzone_td_rate:** +0.5190
+- **home_rolling_def_epa_per_play:** +0.3756
+- **home_rolling_qb_epa:** +1.2908
+- **away_rolling_off_epa_per_play:** -0.8380
+- **away_rolling_off_snaps:** +0.6923
+- **away_rolling_off_early_down_success_rate:** +0.7117
+- **away_rolling_off_explosive_rate:** +0.1694
+- **away_rolling_off_redzone_td_rate:** +0.4674
+- **away_rolling_def_epa_per_play:** +0.5200
+- **away_rolling_qb_epa:** +1.7177
+- **is_dome:** +1.0988
+- **wind:** -1.2131
