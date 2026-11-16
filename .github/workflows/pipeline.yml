@@ -2,7 +2,10 @@ name: Daily NFL Totals & Spreads Pipeline
 
 on:
   schedule:
+    # 1. Daily morning run at 10:00 UTC (4:00 AM CST / 5:00 AM EST)
     - cron: '0 10 * * *'
+    # 2. Sunday Game-Day Pre-Kickoff Refresh at 16:30 UTC (10:30 AM CST / 11:30 AM EST)
+    - cron: '30 16 * * 0'
   workflow_dispatch:
 
 jobs:
@@ -34,21 +37,21 @@ jobs:
       run: |
         python model.py
         python project.py
-        python forward_log.py
 
     - name: Run Phase 3 (Spread Model & Projected Scores)
       run: |
         python spread_model.py
         python spread_project.py
 
-    - name: Run Phase 4 (Master Unified Dashboard)
+    - name: Run Phase 4 (Forward Scoring & Live Mobile Dashboard)
       run: |
+        python forward_log.py
         python signals.py
 
-    - name: Commit and Push Reports
+    - name: Commit and Push Reports & Front-Page README
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
-        git add data/ models/ reports/ logs/
-        git commit -m "Automated Pipeline Run: Updated Master Dashboard" || echo "No changes to commit"
+        git add data/ models/ reports/ logs/ README.md
+        git commit -m "Automated Pipeline Run: Updated Dashboard & Scorecard" || echo "No changes to commit"
         git push
