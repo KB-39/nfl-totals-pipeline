@@ -1,11 +1,42 @@
 import pandas as pd
 import numpy as np
 import os
-from sklearn.metrics import brier_score_loss, mean_absolute_error, accuracy_score
+from sklearn.metrics import mean_absolute_error
 import config
 
+def score_spread_edges(df):
+    edges = df[df['spread_diff'].abs() >= 2.0]
+    hits, total = 0, 0
+    for _, row in edges.iterrows():
+        mkt = row.get('spread_line')
+        act = row.get('actual_margin')
+        diff = row.get('spread_diff')
+        if pd.notnull(mkt) and pd.notnull(act) and act != mkt:
+            total += 1
+            if (diff >= 2.0 and act > mkt) or (diff <= -2.0 and act < mkt):
+                hits += 1
+    return hits, total
+
+def score_total_calls(df):
+    hits, total = 0, 0
+    for _, row in df.iterrows():
+        tl = row.get('total_line')
+        act = row.get(config.TARGET_COL)
+        p_over = row.get('prob_over_market', 0)
+        p_under = row.get('prob_under_market', 0)
+        if pd.notnull(tl) and pd.notnull(act) and act != tl:
+            if p_over >= 0.53:
+                total += 1
+                if act > tl:
+                    hits += 1
+            elif p_under >= 0.53:
+                total += 1
+                if act < tl:
+                    hits += 1
+    return hits, total
+
 def log_and_score():
-    print("Executing Unified Forward Tracking & Scoring (Spreads + Totals)...")
+    print("Executing Unified Forward Tracking & Weekly Scoring...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -13,18 +44,15 @@ def log_and_score():
     hist_totals_path = os.path.join(config.LOGS_DIR, 'historical_totals_log.csv')
     hist_spreads_path = os.path.join(config.LOGS_DIR, 'historical_spreads_log.csv')
     
-    try:
-        latest_totals = pd.read_csv(totals_path)
-        latest_spreads = pd.read_csv(spreads_path)
-        schedules = pd.read_csv(sched_path)
-    except FileNotFoundError:
-        print("Required files not found. Ensure projections have run first.")
+    if not os.path.exists(totals_path) or not os.path.exists(spreads_path):
+        print("Projection files not found yet. Skipping log.")
         return
 
-    # ---------------------------------------------------------
-    # 1. APPEND-ONLY PREGAME LOCK
-    # ---------------------------------------------------------
-    # Totals Log
+    latest_totals = pd.read_csv(totals_path)
+    latest_spreads = pd.read_csv(spreads_path)
+    schedules = pd.read_csv(sched_path)
+
+    # 1. Append-only pregame lock
     if os.path.exists(hist_totals_path):
         hist_totals = pd.read_csv(hist_totals_path)
         hist_totals = pd.concat([hist_totals, latest_totals]).drop_duplicates(subset=['game_id'], keep='first')
@@ -32,7 +60,6 @@ def log_and_score():
         hist_totals = latest_totals.copy()
     hist_totals.to_csv(hist_totals_path, index=False)
 
-    # Spreads Log
     if os.path.exists(hist_spreads_path):
         hist_spreads = pd.read_csv(hist_spreads_path)
         hist_spreads = pd.concat([hist_spreads, latest_spreads]).drop_duplicates(subset=['game_id'], keep='first')
@@ -40,103 +67,74 @@ def log_and_score():
         hist_spreads = latest_spreads.copy()
     hist_spreads.to_csv(hist_spreads_path, index=False)
 
-    print("Pregame predictions permanently locked into logs/ directory.")
-
-    # ---------------------------------------------------------
-    # 2. SCORE COMPLETED GAMES
-    # ---------------------------------------------------------
-    # Merge finished game scores from schedules
+    # 2. Score completed games
     sched_scores = schedules[['game_id', 'home_score', 'away_score', config.TARGET_COL]].dropna()
     
+    # Drop duplicate score columns before merge if present
+    for col in ['home_score', 'away_score', config.TARGET_COL]:
+        if col in hist_totals.columns:
+            hist_totals = hist_totals.drop(columns=[col])
+        if col in hist_spreads.columns:
+            hist_spreads = hist_spreads.drop(columns=[col])
+
     scored_totals = pd.merge(hist_totals, sched_scores, on='game_id', how='inner')
     scored_spreads = pd.merge(hist_spreads, sched_scores, on='game_id', how='inner')
 
-    if len(scored_totals) == 0:
-        print("No completed games found in the log to grade yet.")
+    report_path = os.path.join(config.REPORTS_DIR, 'forward_scoring.md')
+
+    if len(scored_spreads) == 0:
+        with open(report_path, 'w') as f:
+            f.write("## 🏆 Forward Tracking Scorecard\n\n*No completed games logged yet. Results will populate automatically after games finish.*\n")
         return
 
-    # A. Score Straight-Up Winners
+    # Overall Straight-Up
     scored_spreads['actual_margin'] = scored_spreads['home_score'] - scored_spreads['away_score']
     scored_spreads['actual_winner'] = np.where(scored_spreads['actual_margin'] > 0, scored_spreads['home_team'], scored_spreads['away_team'])
-    
-    su_hits = (scored_spreads['projected_winner'] == scored_spreads['actual_winner']).sum()
+    scored_spreads['su_hit'] = scored_spreads['projected_winner'] == scored_spreads['actual_winner']
+
+    su_hits = int(scored_spreads['su_hit'].sum())
     su_total = len(scored_spreads)
-    su_pct = (su_hits / su_total) * 100 if su_total > 0 else 0.0
+    su_pct = (su_hits / su_total) * 100
+
+    spread_hits, spread_total = score_spread_edges(scored_spreads)
+    spread_pct = (spread_hits / spread_total) * 100 if spread_total > 0 else 0.0
+
+    total_hits, total_calls = score_total_calls(scored_totals)
+    total_pct = (total_hits / total_calls) * 100 if total_calls > 0 else 0.0
 
     margin_mae = mean_absolute_error(scored_spreads['actual_margin'], scored_spreads['proj_margin'])
-    home_score_mae = mean_absolute_error(scored_spreads['home_score'], scored_spreads['proj_home_score'])
-    away_score_mae = mean_absolute_error(scored_spreads['away_score'], scored_spreads['proj_away_score'])
-
-    # B. Score Flagged Spread Edges (Discrepancy >= 2.0)
-    spread_edge_games = scored_spreads[scored_spreads['spread_diff'].abs() >= 2.0].copy()
-    spread_hits = 0
-    if len(spread_edge_games) > 0:
-        for _, row in spread_edge_games.iterrows():
-            mkt_margin = row['spread_line']
-            act_margin = row['actual_margin']
-            diff = row['spread_diff']
-            # If model liked Home team
-            if diff >= 2.0 and act_margin > mkt_margin:
-                spread_hits += 1
-            # If model liked Away team
-            elif diff <= -2.0 and act_margin < mkt_margin:
-                spread_hits += 1
-
-    spread_edge_pct = (spread_hits / len(spread_edge_games)) * 100 if len(spread_edge_games) > 0 else 0.0
-
-    # C. Score Totals
     total_mae = mean_absolute_error(scored_totals[config.TARGET_COL], scored_totals['projected_fair_total'])
-    
-    # Active Total Calls (Confidence >= 53%)
-    over_calls = scored_totals[scored_totals['prob_over_market'] >= 0.53]
-    under_calls = scored_totals[scored_totals['prob_under_market'] >= 0.53]
-    
-    over_hits = (over_calls[config.TARGET_COL] > over_calls['total_line']).sum() if len(over_calls) > 0 else 0
-    under_hits = (under_calls[config.TARGET_COL] < under_calls['total_line']).sum() if len(under_calls) > 0 else 0
-    
-    total_calls_count = len(over_calls) + len(under_calls)
-    total_hits_count = over_hits + under_hits
-    total_call_pct = (total_hits_count / total_calls_count) * 100 if total_calls_count > 0 else 0.0
 
-    # ---------------------------------------------------------
-    # 3. GENERATE UNIFIED TRACKING REPORT
-    # ---------------------------------------------------------
-    report_path = os.path.join(config.REPORTS_DIR, 'forward_scoring.md')
-    report_content = f"""# Master Forward Performance & Accuracy Tracking
+    # 3. Build Report with Week-by-Week Breakdown
+    report = "## 🏆 Season Forward Tracking Scorecard\n\n"
+    report += "| Category | Record | Accuracy | Avg Error (MAE) |\n"
+    report += "|----------|:------:|:--------:|:---------------:|\n"
+    report += f"| **Straight-Up Winners** | **{su_hits}–{su_total - su_hits}** | **{su_pct:.1f}%** | {margin_mae:.2f} pts (Margin) |\n"
+    report += f"| **Spread Edges ($\ge 2.0$ pts)** | **{spread_hits}–{spread_total - spread_hits}** | **{spread_pct:.1f}%** | — |\n"
+    report += f"| **Over/Under Totals ($\ge 53\%$)** | **{total_hits}–{total_calls - total_hits}** | **{total_pct:.1f}%** | {total_mae:.2f} pts (Total) |\n\n"
 
-Official historical scorecard measuring model projections against completed NFL games.
+    # Week-by-Week History
+    report += "### 📅 Performance by Week\n\n"
+    report += "| Week | Games | Straight-Up | Spread Edges | Totals Calls |\n"
+    report += "|:----:|:-----:|:-----------:|:------------:|:------------:|\n"
 
-## 🏆 Straight-Up Outright Winners
-- **Total Games Graded:** {su_total}
-- **Straight-Up Record:** **{su_hits} Wins – {su_total - su_hits} Losses**
-- **Win Accuracy:** **{su_pct:.1f}%**
+    weeks = sorted(scored_spreads['week'].dropna().unique(), reverse=True)
+    for wk in weeks:
+        wk_sp = scored_spreads[scored_spreads['week'] == wk]
+        wk_tot = scored_totals[scored_totals['week'] == wk]
+        
+        w_su_h = int(wk_sp['su_hit'].sum())
+        w_su_t = len(wk_sp)
+        w_sp_h, w_sp_t = score_spread_edges(wk_sp)
+        w_tot_h, w_tot_t = score_total_calls(wk_tot)
 
----
+        sp_str = f"{w_sp_h}–{w_sp_t - w_sp_h}" if w_sp_t > 0 else "—"
+        tot_str = f"{w_tot_h}–{w_tot_t - w_tot_h}" if w_tot_t > 0 else "—"
 
-## 🎯 Against-The-Spread (ATS) Performance
-*Scoring only games where the model detected a significant $\ge 2.0$ point market edge.*
-- **Total Flagged Spread Games:** {len(spread_edge_games)}
-- **Spread Record:** **{spread_hits} Wins – {len(spread_edge_games) - spread_hits} Losses**
-- **Spread Cover Rate:** **{spread_edge_pct:.1f}%**
-- **Average Point Differential Error (MAE):** {margin_mae:.2f} points
+        report += f"| Week {int(wk)} | {w_su_t} | **{w_su_h}–{w_su_t - w_su_h}** ({(w_su_h/w_su_t)*100:.0f}%) | {sp_str} | {tot_str} |\n"
 
----
-
-## 📊 Over / Under Totals Performance
-*Scoring only high-conviction calls where probability $\ge 53\%$.*
-- **Total Calls Made:** {total_calls_count}
-- **Totals Record:** **{total_hits_count} Wins – {total_calls_count - total_hits_count} Losses**
-- **Total Hit Rate:** **{total_call_pct:.1f}%**
-- **Total Points Mean Absolute Error (MAE):** {total_mae:.2f} points
-
----
-
-### Score Projection Accuracy
-- **Home Team Score MAE:** {home_score_mae:.2f} points
-- **Away Team Score MAE:** {away_score_mae:.2f} points
-"""
     with open(report_path, 'w') as f:
-        f.write(report_content)
+        f.write(report)
 
     print(f"Master performance report written: {report_path}")
 
