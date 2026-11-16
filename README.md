@@ -1,26 +1,42 @@
 # 🏈 NFL Master Dashboard — Week 10
 
-**Last Updated:** `Sun, Nov 15, 2026 • 07:55 PM CST`  
+**Last Updated:** `Mon, Nov 16, 2026 • 10:29 AM CST`  
+**Market Lines Loaded:** `1/1 Spreads` • `1/1 Totals`  
 *20-Feature Syndicate Ridge Engine • Garbage-Time Cleansed • EWMA Recency-Weighted*
 
 ## 🔥 Strong Model Signals
-- **PIT @ CIN** (🌤️): 🔥 Spread: **CIN -4.5** (+6.7) | 🔥 Total: **UNDER 49.5** (68.8%)
+*No extreme outlier edges detected.*
 
 ## 👉 Moderate Leans
-- **LAC @ BAL** (🌤️): 👉 Spread: **BAL -4.5** (+2.0) | 👉 Total: **OVER 38.5** (59.3%)
+- **LAC @ BAL** (🌤️): 👉 Spread: **BAL -4.5** (+2.0) | 👉 Total: **OVER 39.5** (56.4%)
 
 ## 📊 Week 10 Full Slate
 
 | Matchup (QBs & Weather) | Projected Score | Winner | Spread Decision | Total Decision |
 |-------------------------|:---------------:|:------:|:---------------:|:--------------:|
-| PIT (A.Rodgers) @ CIN (J.Burrow) 🌤️ | PIT 15.8 - 27.0 CIN | **CIN** (79%) | 🔥 **CIN -4.5** (+6.7 edge) | 🔥 **UNDER 49.5** (68.8%) |
-| LAC (J.Herbert) @ BAL (J.Brissett) 🌤️ | LAC 17.6 - 24.1 BAL | **BAL** (68%) | 👉 **BAL -4.5** (+2.0 edge) | 👉 **OVER 38.5** (59.3%) |
+| LAC (J.Herbert) @ BAL (J.Brissett) 🌤️ | LAC 17.6 - 24.1 BAL | **BAL** (68%) | 👉 **BAL -4.5** (+2.0 edge) | 👉 **OVER 39.5** (56.4%) |
 
 ---
 
-## 🏆 Forward Tracking Scorecard
+## 🏆 Season Forward Tracking Scorecard
 
-*No completed games logged yet. Results will populate automatically after games finish.*
+| Category | Record | Accuracy | Avg Error (MAE) |
+|----------|:------:|:--------:|:---------------:|
+| **Straight-Up Winners** | **1–0** | **100.0%** | 8.79 pts (Margin) |
+| **Spread Edges ($\ge 2.0$ pts)** | **1–0** | **100.0%** | — |
+| **Over/Under Totals ($\ge 53\%$)** | **0–1** | **0.0%** | 13.11 pts (Total) |
+
+### 📅 Performance by Week
+
+| Week | Games | Straight-Up | Spread Edges | Totals Calls |
+|:----:|:-----:|:-----------:|:------------:|:------------:|
+| Week 10 | 1 | **1–0** (100%) | 1–0 | 0–1 |
+
+### 📋 Recently Graded Games (Auto-Scored)
+
+| Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
+|:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ CIN -4.5 | ❌ U 49.5 |
 
 ---
 

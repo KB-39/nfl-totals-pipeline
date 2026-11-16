@@ -8,10 +8,10 @@
 ## Mathematical Performance
 | Metric | RMSE |
 |--------|:----:|
-| **Naive Baseline** | 13.6148 |
-| **Ridge Model** | 13.3299 |
+| **Naive Baseline** | 13.6107 |
+| **Ridge Model** | 13.3235 |
 
-**Improvement:** 0.2850 points per game.
+**Improvement:** 0.2873 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Feature Weights
