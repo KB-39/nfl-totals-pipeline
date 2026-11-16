@@ -15,6 +15,7 @@ def build_dataset():
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
         'home_team', 'away_team', 'home_score', 'away_score', 
+        'home_qb_name', 'away_qb_name',
         'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
     ]
     existing_cols = [c for c in sched_cols if c in schedules.columns]
@@ -43,18 +44,16 @@ def build_dataset():
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # 3. Process Offensive Statistics (Competitive Plays for Efficiency, All Plays for Pace)
+    # 3. Process Offensive Statistics
     print("Aggregating Garbage-Time Filtered Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
     
     for (game_id, team), group in pbp_off.groupby(['game_id', 'posteam']):
-        snaps = len(group)  # Full game snaps for Pace
-        
-        # Filter to competitive snaps (5% - 95% Win Probability)
+        snaps = len(group)
         comp = group[group['is_competitive']]
         if len(comp) < 10:
-            comp = group  # Fallback if game was a blowout from Q1
+            comp = group
             
         epa_per_play = comp['epa'].mean()
         explosive_rate = comp['is_explosive'].mean()
@@ -76,8 +75,8 @@ def build_dataset():
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # 4. Process Symmetrical Defensive Statistics (Competitive Plays Only)
-    print("Aggregating Symmetrical Defensive Metrics (EPA, Explosives Allowed, Red Zone Allowed)...")
+    # 4. Process Symmetrical Defensive Statistics
+    print("Aggregating Symmetrical Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
     
