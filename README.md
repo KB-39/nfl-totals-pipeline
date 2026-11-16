@@ -1,6 +1,6 @@
 # 🏈 NFL Master Dashboard — Week 10
 
-**Last Updated:** `Mon, Nov 16, 2026 • 03:11 PM CST`  
+**Last Updated:** `Mon, Nov 16, 2026 • 03:31 PM CST`  
 **Market Lines Loaded:** `1/1 Spreads` • `1/1 Totals`  
 > **Key:** `💎` 70%+ / 6+ Edge • `🔥` 62–69% / 4–5.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Moderate Lean
 
@@ -54,8 +54,8 @@
 ---
 
 ### ⚡ Live Model Power Index *(Full 1–32 in `reports/power_rankings.md`)*
-- **Top 5:** **#1 PHI** (+0.260) • **#2 LA** (+0.185) • **#3 SEA** (+0.181) • **#4 CIN** (+0.136) • **#5 GB** (+0.100)
-- **Bottom 5:** **#28 ATL** (-0.277) • **#29 LAC** (-0.303) • **#30 LV** (-0.355) • **#31 PIT** (-0.439) • **#32 ARI** (-0.531)
+- **Top 5:** **#1 JAX** (+0.449) • **#2 LA** (+0.440) • **#3 SF** (+0.388) • **#4 BUF** (+0.362) • **#5 CIN** (+0.355)
+- **Bottom 5:** **#28 IND** (-0.286) • **#29 ATL** (-0.309) • **#30 ARI** (-0.358) • **#31 LV** (-0.437) • **#32 LAC** (-0.443)
 
 ---
 

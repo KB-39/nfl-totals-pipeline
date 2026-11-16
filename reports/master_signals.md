@@ -1,6 +1,6 @@
 # 🏈 NFL Master Dashboard — Week 10
 
-**Last Updated:** `Mon, Nov 16, 2026 • 03:11 PM CST`  
+**Last Updated:** `Mon, Nov 16, 2026 • 03:31 PM CST`  
 **Market Lines Loaded:** `1/1 Spreads` • `1/1 Totals`  
 > **Key:** `💎` 70%+ / 6+ Edge • `🔥` 62–69% / 4–5.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Moderate Lean
 
