@@ -14,6 +14,7 @@ def build_dataset():
     
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
+        'weekday', 'gametime', 'location',
         'home_team', 'away_team', 'home_score', 'away_score', 
         'home_qb_name', 'away_qb_name',
         'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
