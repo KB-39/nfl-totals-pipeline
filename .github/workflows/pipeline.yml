@@ -6,6 +6,8 @@ on:
     - cron: '0 10 * * *'
     # 2. Sunday Game-Day Pre-Kickoff Refresh at 16:30 UTC (10:30 AM CST / 11:30 AM EST)
     - cron: '30 16 * * 0'
+    # 3. Thursday & Monday Primetime Pre-Kickoff Refresh at 23:30 UTC (5:30 PM CST / 6:30 PM EST)
+    - cron: '30 23 * * 1,4'
   workflow_dispatch:
 
 jobs:
@@ -43,8 +45,9 @@ jobs:
         python spread_model.py
         python spread_project.py
 
-    - name: Run Phase 4 (Forward Scoring & Live Mobile Dashboard)
+    - name: Run Phase 4 (Power Rankings, Scoring & Live Mobile Dashboard)
       run: |
+        python power_rankings.py
         python forward_log.py
         python signals.py
 
@@ -53,7 +56,7 @@ jobs:
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Updated Dashboard & Scorecard" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Updated Dashboard, Power Rankings & Scorecard" || echo "No changes to commit"
         git push
 
     - name: Publish Dashboard to Actions Summary
