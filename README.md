@@ -1,20 +1,23 @@
 # 🏈 NFL Master Dashboard — Week 10
 
-**Last Updated:** `Mon, Nov 16, 2026 • 01:59 PM CST`  
+**Last Updated:** `Mon, Nov 16, 2026 • 03:11 PM CST`  
 **Market Lines Loaded:** `1/1 Spreads` • `1/1 Totals`  
 > **Key:** `💎` 70%+ / 6+ Edge • `🔥` 62–69% / 4–5.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Moderate Lean
+
+### ⚠️ QB Mismatch Alert (Schedule Differs from `config.py`)
+- **BAL:** `config.py` has `J.Brissett`, schedule lists `Tyler Huntley`
 
 ## 🔥 Strong Signals (62–69% / 4.0–5.9 Edge)
 *No strong tier signals active.*
 
 ## 👉 Moderate Leans (53–61% / 2.0–3.9 Edge)
-- **LAC @ BAL** (🌤️): 👉 Spread: **BAL -4.5** (+2.0) | 👉 Total: **OVER 39.5** (56.4%)
+- **LAC @ BAL** (`Mon 7:15p` 🌤️): 👉 Spread: **BAL -4.5** (+2.0) | 👉 Total: **OVER 39.5** (56.4%) *(was 38.5 📈)*
 
 ## 📊 Week 10 Full Slate
 
-| Matchup (QBs & Weather) | Projected Score | Winner | Spread Decision | Total Decision |
-|-------------------------|:---------------:|:------:|:---------------:|:--------------:|
-| LAC (J.Herbert) @ BAL (J.Brissett) 🌤️ | LAC 17.6 - 24.1 BAL | 👑 **BAL** (68%) | 👉 **BAL -4.5** (+2.0 edge) | 👉 **OVER 39.5** (56.4%) |
+| Kickoff, Matchup & Weather | Projected Score | Winner | Spread Decision | Total Decision |
+|----------------------------|:---------------:|:------:|:---------------:|:--------------:|
+| `Mon 7:15p` LAC (J.Herbert) @ BAL (J.Brissett ⚠️) 🌤️ | LAC 17.6 - 24.1 BAL | 👑 **BAL** (68%) | 👉 **BAL -4.5** (+2.0) | 👉 **OVER 39.5** (56.4%) *(was 38.5 📈)* |
 
 ---
 
@@ -50,6 +53,12 @@
 
 ---
 
+### ⚡ Live Model Power Index *(Full 1–32 in `reports/power_rankings.md`)*
+- **Top 5:** **#1 PHI** (+0.260) • **#2 LA** (+0.185) • **#3 SEA** (+0.181) • **#4 CIN** (+0.136) • **#5 GB** (+0.100)
+- **Bottom 5:** **#28 ATL** (-0.277) • **#29 LAC** (-0.303) • **#30 LV** (-0.355) • **#31 PIT** (-0.439) • **#32 ARI** (-0.531)
+
+---
+
 ### ⚙️ Pipeline Rules & Architecture
 - **Pure Mathematics:** Zero sportsbook scraping, zero betting advice. All features strictly trailing (`shift(1)`) with zero look-ahead bias.
-- **Automation:** Runs daily at 5:00 AM EST & Sundays at 11:30 AM EST via GitHub Actions.
+- **Automation:** Runs daily at 4:00 AM CST, Thu/Mon at 5:30 PM CST, & Sun at 10:30 AM CST via GitHub Actions.
