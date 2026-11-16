@@ -4,13 +4,24 @@ import os
 from datetime import datetime, timezone, timedelta
 import config
 
+def format_qb_short(name):
+    if pd.isna(name) or not str(name).strip():
+        return None
+    suffixes = {'jr.', 'jr', 'sr.', 'sr', 'ii', 'iii', 'iv', 'v'}
+    parts = [p for p in str(name).strip().split() if p.lower() not in suffixes]
+    if len(parts) >= 2:
+        return f"{parts[0][0]}.{parts[-1]}"
+    return parts[0] if parts else None
+
 def generate_master_signals():
     print("Generating Mobile-Optimized Master Dashboard & Updating README.md...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
+    sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     
     totals_df = pd.read_csv(totals_path)
     spreads_df = pd.read_csv(spreads_path)
+    schedules = pd.read_csv(sched_path)
 
     # Target the Current Active Week
     current_week = int(spreads_df['week'].min())
@@ -27,9 +38,21 @@ def generate_master_signals():
     spreads_clean = spreads_df.drop(columns=overlap)
     
     master_df = pd.merge(spreads_clean, totals_df[existing_pull], on='game_id', how='inner')
+
+    # Bring in schedule QB names for Mismatch Alert check
+    qb_sched_cols = [c for c in ['game_id', 'home_qb_name', 'away_qb_name'] if c in schedules.columns]
+    if len(qb_sched_cols) > 1:
+        sched_qbs = schedules[qb_sched_cols].drop_duplicates(subset=['game_id'])
+        master_df = pd.merge(master_df, sched_qbs, on='game_id', how='left')
+
     master_df = master_df.sort_values(by=['win_probability'], ascending=False)
 
-    # Timestamp (US Central Standard Time / Eastern Standard Time)
+    # Market Line Readiness Counter
+    total_games = len(master_df)
+    spreads_loaded = int(master_df['spread_line'].notnull().sum()) if 'spread_line' in master_df.columns else 0
+    totals_loaded = int(master_df['total_line'].notnull().sum()) if 'total_line' in master_df.columns else 0
+
+    # Timestamp (US Central Standard Time)
     cst_now = datetime.now(timezone(timedelta(hours=-6)))
     timestamp_str = cst_now.strftime("%a, %b %d, %Y • %I:%M %p CST")
 
@@ -40,6 +63,7 @@ def generate_master_signals():
 
     strong_actions = []
     lean_actions = []
+    qb_alerts = []
     table_rows = []
 
     for _, row in master_df.iterrows():
@@ -47,6 +71,20 @@ def generate_master_signals():
         home = row['home_team']
         away_qb = row.get('away_qb_display', config.OFFICIAL_STARTERS.get(away, ''))
         home_qb = row.get('home_qb_display', config.OFFICIAL_STARTERS.get(home, ''))
+
+        # Automated QB Mismatch Check against NFL schedule
+        sched_away_qb = format_qb_short(row.get('away_qb_name'))
+        sched_home_qb = format_qb_short(row.get('home_qb_name'))
+        
+        away_flag = ""
+        if sched_away_qb and config.OFFICIAL_STARTERS.get(away) and sched_away_qb.lower() != config.OFFICIAL_STARTERS[away].lower():
+            away_flag = " ⚠️"
+            qb_alerts.append(f"- **{away}:** `config.py` has `{config.OFFICIAL_STARTERS[away]}`, NFL schedule lists `{row.get('away_qb_name')}`")
+
+        home_flag = ""
+        if sched_home_qb and config.OFFICIAL_STARTERS.get(home) and sched_home_qb.lower() != config.OFFICIAL_STARTERS[home].lower():
+            home_flag = " ⚠️"
+            qb_alerts.append(f"- **{home}:** `config.py` has `{config.OFFICIAL_STARTERS[home]}`, NFL schedule lists `{row.get('home_qb_name')}`")
 
         # Environment Badge
         if row.get('is_dome') == 1:
@@ -56,11 +94,11 @@ def generate_master_signals():
         else:
             env_badge = "🌤️"
 
-        matchup = f"{away} ({away_qb}) @ {home} ({home_qb}) {env_badge}"
+        matchup = f"{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}"
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
         winner = f"**{row['projected_winner']}** ({row['win_probability'] * 100:.0f}%)"
 
-        # 1. SPREAD DECISION WITH CONFIDENCE TIERS
+        # 1. SPREAD DECISION
         spread_call = "⚪ PASS"
         spread_tier = None
         spread_note = None
@@ -91,7 +129,7 @@ def generate_master_signals():
         else:
             spread_call = "⚪ PASS (No Line)"
 
-        # 2. TOTAL DECISION WITH CONFIDENCE TIERS
+        # 2. TOTAL DECISION
         total_call = "⚪ PASS"
         total_tier = None
         total_note = None
@@ -114,7 +152,6 @@ def generate_master_signals():
         else:
             total_call = "⚪ PASS (No Line)"
 
-        # Sort into Strong vs Lean bullets
         if spread_note or total_note:
             notes = [n for n in [spread_note, total_note] if n]
             bullet = f"- **{away} @ {home}** ({env_badge}): {' | '.join(notes)}"
@@ -134,8 +171,13 @@ def generate_master_signals():
     # Build Master Dashboard Content
     dashboard = f"# 🏈 NFL Master Dashboard — Week {current_week}\n\n"
     dashboard += f"**Last Updated:** `{timestamp_str}`  \n"
+    dashboard += f"**Market Lines Loaded:** `{spreads_loaded}/{total_games} Spreads` • `{totals_loaded}/{total_games} Totals`  \n"
     dashboard += "*20-Feature Syndicate Ridge Engine • Garbage-Time Cleansed • EWMA Recency-Weighted*\n\n"
     
+    if qb_alerts:
+        dashboard += "### ⚠️ QB Mismatch Alert (Schedule Differs from `config.py`)\n"
+        dashboard += "\n".join(qb_alerts) + "\n\n"
+
     dashboard += "## 🔥 Strong Model Signals\n"
     if strong_actions:
         dashboard += "\n".join(strong_actions) + "\n\n"
@@ -160,7 +202,7 @@ def generate_master_signals():
         f.write(dashboard)
     print(f"Master Dashboard written: {report_path}")
 
-    # 2. Mirror Live Dashboard + Scorecard directly onto README.md (Zero-Tap iPhone Home Screen!)
+    # 2. Mirror Live Dashboard + Auto-Graded Scorecard onto README.md
     readme_content = dashboard + "\n---\n\n"
     scoring_path = os.path.join(config.REPORTS_DIR, 'forward_scoring.md')
     if os.path.exists(scoring_path):
