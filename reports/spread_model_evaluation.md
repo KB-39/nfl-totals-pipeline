@@ -7,5 +7,5 @@
 ## Mathematical Performance
 | Metric | Model Result |
 |--------|:------------:|
-| **Straight-Up Winner Accuracy** | **65.6%** |
-| **Point Differential MAE** | 9.98 points |
+| **Straight-Up Winner Accuracy** | **66.0%** |
+| **Point Differential MAE** | 9.96 points |
