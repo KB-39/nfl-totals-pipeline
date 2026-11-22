@@ -19,7 +19,6 @@ def format_kickoff_cst(weekday, gametime):
         return day_str
 
 def wrap_collapsible_sections(scoring_md):
-    """Collapses long historical tables into neat tap-to-open drawers for mobile."""
     lines = scoring_md.splitlines()
     out = []
     in_tier_table = False
@@ -49,7 +48,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Categorized Mobile-Optimized Master Dashboard...")
+    print("Generating Zero-Pass Categorized Master Dashboard...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -74,7 +73,6 @@ def generate_master_signals():
         if overlap_meta: master_df = master_df.drop(columns=overlap_meta)
         master_df = pd.merge(master_df, sched_meta, on='game_id', how='left')
 
-    # Chronological Sort
     day_order = {'thursday': 0, 'friday': 1, 'saturday': 2, 'sunday': 3, 'monday': 4, 'tuesday': 5, 'wednesday': 6}
     master_df['_day_rank'] = master_df['weekday'].astype(str).str.lower().str.strip().map(day_order).fillna(3)
     master_df['_time_rank'] = master_df['gametime'].fillna('13:00').astype(str)
@@ -141,8 +139,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION
-        spread_call = "⚪ PASS"
+        # 2. SPREAD DECISION (ZERO PASS — ALWAYS PICKS A SIDE)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
             mkt_home = f"{home} -{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{home} +{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{home} PK")
@@ -150,57 +147,49 @@ def generate_master_signals():
 
             sp_move, open_s = "", open_spreads.get(gid)
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
-                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 2.0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
+                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
                 sp_move = f" *(was {open_str})*"
 
             abs_diff = abs(diff)
-            if abs_diff >= 2.0:
-                pick_str = mkt_home if diff >= 2.0 else mkt_away
-                icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
-                spread_call = f"{icon} **{pick_str}** (+{abs_diff:.1f}){sp_move}"
-                spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} edge){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
-            else:
-                spread_call = f"⚪ PASS ({mkt_home})"
+            pick_str = mkt_home if diff >= 0 else mkt_away
+            icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else ("👉" if abs_diff >= 2.0 else "🔹"))
+            spread_call = f"{icon} **{pick_str}** (+{abs_diff:.1f}){sp_move}"
+            spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} edge){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
         else:
-            spread_call = "⚪ PASS (No Line)"
+            spread_call = "No Line"
 
-        # 3. TOTAL DECISION
-        total_call = "⚪ PASS"
+        # 3. TOTAL DECISION (ZERO PASS — ALWAYS PICKS OVER OR UNDER)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
             t_line = row['total_line']
+            fair_tot = row.get('projected_fair_total', t_line)
             p_over, p_under = row['prob_over_market'], row['prob_under_market']
             tot_move, open_t = "", open_totals.get(gid)
             if pd.notnull(open_t) and abs(t_line - open_t) >= 0.5:
                 tot_move = f" *(was {open_t:.1f} {'📈' if t_line > open_t else '📉'})*"
 
-            if p_over >= 0.53 or p_under >= 0.53:
-                is_over = p_over >= p_under
-                prob = p_over if is_over else p_under
-                total_dir = "OVER" if is_over else "UNDER"
-                icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
-                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}%){tot_move}"
-                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}%) {env_badge}{tot_move} • {time_tag.strip()}"))
-            else:
-                total_call = f"⚪ PASS ({t_line:.1f}{tot_move})"
-        else:
-            total_call = "⚪ PASS (No Line)"
+            is_over = p_over >= p_under
+            prob = p_over if is_over else p_under
+            total_dir = "OVER" if is_over else "UNDER"
+            icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else ("👉" if prob >= 0.53 else "🔹"))
 
-        # Only pin a Today Spotlight on single-game weekdays (Thu / Mon) so Sunday isn't duplicated
+            total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}%){tot_move}"
+            total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+        else:
+            total_call = "No Line"
+
         if today_weekday in ('thursday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
 
         table_rows.append({'Matchup': matchup, 'Projected Score': score, 'Projected Winner': winner, 'Spread Decision': spread_call, 'Total Decision': total_call})
 
-    # Sort each category cleanly from strongest to mildest
     spread_picks.sort(key=lambda x: x[0], reverse=True)
     total_picks.sort(key=lambda x: x[0], reverse=True)
     heavy_favs.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    # Assemble Categorized Dashboard
     dashboard = f"# 🏈 NFL Master Dashboard (v2.0) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Lean • `🏟️` Dome • `💨` Wind\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `🔹` Slight Lean • `🏟️` Dome • `💨` Wind\n\n"
 
     if qb_alerts:
         dashboard += "### ⚠️ QB Mismatch Alert (`config.py` vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
@@ -208,19 +197,16 @@ def generate_master_signals():
     if primetime_spotlight:
         dashboard += f"## 🚨 Tonight's Primetime Game ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
 
-    dashboard += "## 📐 Category 1: Spread Edges\n"
-    dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No spread edges active.*\n\n"
+    dashboard += "## 📐 Category 1: All Spread Picks (Strongest First)\n"
+    dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No spread lines posted yet.*\n\n"
 
-    dashboard += "## 🔢 Category 2: Over / Under Totals\n"
-    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No total edges active.*\n\n"
+    dashboard += "## 🔢 Category 2: All Over / Under Picks (Strongest First)\n"
+    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No total lines posted yet.*\n\n"
 
     dashboard += "## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips\n"
-    if dog_flips:
-        dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
-    if heavy_favs:
-        dashboard += "\n".join([x[1] for x in heavy_favs]) + "\n"
-    if not dog_flips and not heavy_favs:
-        dashboard += "*No 70%+ favorites or underdog flips active.*\n"
+    if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
+    if heavy_favs: dashboard += "\n".join([x[1] for x in heavy_favs]) + "\n"
+    if not dog_flips and not heavy_favs: dashboard += "*No 70%+ favorites or underdog flips active.*\n"
     dashboard += "\n"
 
     dashboard += f"## 📊 Category 4: Week {current_week} Chronological Slate\n\n"
@@ -253,7 +239,7 @@ def generate_master_signals():
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("Categorized mobile README.md updated successfully!")
+    print("Zero-Pass Categorized README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
