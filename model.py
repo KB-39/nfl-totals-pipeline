@@ -10,7 +10,7 @@ from sklearn.metrics import mean_squared_error
 import config
 
 def train_and_evaluate():
-    print("Training v2.0 Totals Model (RidgeCV + Empirical Probability Calibration)...")
+    print("Training v2.0 Totals Model (Modern 2022-2025 + Unbiased Calibration)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -27,7 +27,6 @@ def train_and_evaluate():
     X_train, y_train = train_df[feature_cols], train_df[config.TARGET_COL]
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
     
-    # 1. Learn optimal regularization penalty via Cross-Validation
     cv_pipe = Pipeline([
         ('scaler', StandardScaler()),
         ('ridge', RidgeCV(alphas=[25.0, 50.0, 100.0, 250.0, 500.0, 1000.0], cv=5))
@@ -36,19 +35,16 @@ def train_and_evaluate():
     best_alpha = float(cv_pipe.named_steps['ridge'].alpha_)
     print(f" -> Optimal Totals Alpha learned by RidgeCV: {best_alpha}")
 
-    # 2. Out-of-Fold CV Predictions for Honest Calibration (Zero Leakage)
     oof_pipe = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     oof_preds = cross_val_predict(oof_pipe, X_train, y_train, cv=5)
     total_std = float(np.std(y_train - oof_preds))
 
-    # 3. Empirical Probability Calibrator vs Market Total
     cal_mask = train_df['total_line'].notnull() & (y_train != train_df['total_line'])
     X_cal = (oof_preds[cal_mask] - train_df.loc[cal_mask, 'total_line']).values.reshape(-1, 1)
     y_cal = (y_train[cal_mask] > train_df.loc[cal_mask, 'total_line']).astype(int)
-    total_calibrator = LogisticRegression()
+    total_calibrator = LogisticRegression(fit_intercept=False)
     total_calibrator.fit(X_cal, y_cal)
 
-    # Save Models & Calibrators
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
         pickle.dump(cv_pipe, f)
     with open(os.path.join(config.MODEL_DIR, 'total_calibrator.pkl'), 'wb') as f:
@@ -56,7 +52,6 @@ def train_and_evaluate():
     with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f:
         pickle.dump(total_std, f)
 
-    # 4. Evaluate on Strictly Out-of-Sample 2026 Holdout
     test_preds = cv_pipe.predict(X_test)
     baseline_pred = np.full(len(y_test), y_train.mean())
     
