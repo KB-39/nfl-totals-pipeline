@@ -1,12 +1,12 @@
 import os
 
 # ---------------------------------------------------------
-# PIPELINE CONFIGURATION
+# v2.0 PIPELINE CONFIGURATION
 # ---------------------------------------------------------
 
 DATA_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
-TRAIN_YEARS = [2019, 2020, 2021, 2022, 2023]
-TEST_YEARS = [2024, 2025, 2026]
+TRAIN_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+TEST_YEARS = [2026]
 
 ROLLING_WINDOW = 8
 TARGET_COL = 'actual_total_points'
@@ -18,6 +18,17 @@ LOGS_DIR = "logs"
 
 for directory in [DATA_DIR, MODEL_DIR, REPORTS_DIR, LOGS_DIR]:
     os.makedirs(directory, exist_ok=True)
+
+def normalize_qb(name):
+    """Normalizes QB names (e.g. 'C.J. Stroud', 'Michael Penix Jr.') to 'c.stroud', 'm.penix'."""
+    if not isinstance(name, str) or not name.strip():
+        return ""
+    s = name.strip().replace('.', ' ')
+    suffixes = {'jr', 'sr', 'ii', 'iii', 'iv', 'v'}
+    parts = [p for p in s.split() if p.lower() not in suffixes]
+    if len(parts) >= 2:
+        return f"{parts[0][0]}.{parts[-1]}".lower()
+    return parts[0].lower() if parts else ""
 
 # ---------------------------------------------------------
 # OFFICIAL 32-TEAM STARTING QUARTERBACK REGISTRY
