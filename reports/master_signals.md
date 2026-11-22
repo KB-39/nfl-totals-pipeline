@@ -1,15 +1,14 @@
 # 🏈 NFL Master Dashboard (v2.0) — Week 11
 
-**Last Updated:** `Sun, Nov 22, 2026 • 10:50 AM CST`  
+**Last Updated:** `Sun, Nov 22, 2026 • 11:03 AM CST`  
 **Market Lines Loaded:** `12/12 Spreads` • `12/12 Totals`  
 > **Key:** `💎` 60%+ Total / 5+ Edge / 70%+ Fav • `🔥` 56–59% / 3.5–4.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Lean
 
 ### ⚠️ QB Mismatch Alert (Schedule Differs from `config.py`)
-- **ARI:** `config.py` has `C.Beck`, schedule lists `Josh Johnson`
 - **BAL:** `config.py` has `J.Brissett`, schedule lists `Tyler Huntley`
 
 ## 🚨 Today's Games Spotlight (Sunday)
-- `Sun 12:00p` **ARI @ KC** (`ARI 15.4 - 28.9 KC`) | Winner: 💎 **KC** (85%) | ⚪ PASS (KC -15.5) | ⚪ PASS (40.5)
+- `Sun 12:00p` **ARI @ KC** (`ARI 17.8 - 28.1 KC`) | Winner: 💎 **KC** (79%) | 💎 **ARI +15.5** (+5.3) | ⚪ PASS (40.5)
 - `Sun 12:00p` **BAL @ CAR** (`BAL 20.1 - 22.7 CAR`) | Winner: 👉 **CAR** (57%) | ⚪ PASS (CAR -2.5) | ⚪ PASS (44.5)
 - `Sun 12:00p` **JAX @ NYG** (`JAX 26.5 - 19.8 NYG`) | Winner: 💎 **JAX** (73%) | ⚪ PASS (NYG +6.0) | ⚪ PASS (45.5)
 - `Sun 12:00p` **MIA @ BUF** (`MIA 14.4 - 28.5 BUF`) | Winner: 💎 **BUF** (86%) | 👉 **MIA +16.5** (+2.5) | ⚪ PASS (45.5)
@@ -22,7 +21,7 @@
 - `Sun 7:20p` **MIN @ SF** (`MIN 19.0 - 27.6 SF`) | Winner: 💎 **SF** (75%) | 💎 **SF -3.5** (+5.1) | ⚪ PASS (46.5)
 
 ## 💎 Extreme Outliers
-- **ARI @ KC** (`Sun 12:00p` 🌤️): 💎 Winner: **KC** (85%)
+- **ARI @ KC** (`Sun 12:00p` 🌤️): 💎 Winner: **KC** (79%) | 💎 Spread: **ARI +15.5** (+5.3)
 - **JAX @ NYG** (`Sun 12:00p` 🌤️): 💎 Winner: **JAX** (73%)
 - **MIA @ BUF** (`Sun 12:00p` 🌤️): 💎 Winner: **BUF** (86%) | 👉 Spread: **MIA +16.5** (+2.5)
 - **NO @ CHI** (`Sun 12:00p` 🌤️): 💎 Winner: **CHI** (75%) | 👉 Spread: **NO +11.5** (+2.9)
@@ -46,7 +45,7 @@
 
 | Kickoff, Matchup & Weather | Projected Score | Winner | Spread Decision | Total Decision |
 |----------------------------|:---------------:|:------:|:---------------:|:--------------:|
-| `Sun 12:00p` ARI (C.Beck (DEBUT) ⚠️) @ KC (P.Mahomes) 🌤️ | ARI 15.4 - 28.9 KC | 💎 **KC** (85%) | ⚪ PASS (KC -15.5) | ⚪ PASS (40.5) |
+| `Sun 12:00p` ARI (J.Johnson) @ KC (P.Mahomes) 🌤️ | ARI 17.8 - 28.1 KC | 💎 **KC** (79%) | 💎 **ARI +15.5** (+5.3) | ⚪ PASS (40.5) |
 | `Sun 12:00p` BAL (J.Brissett ⚠️) @ CAR (B.Young) 🌤️ | BAL 20.1 - 22.7 CAR | 👉 **CAR** (57%) | ⚪ PASS (CAR -2.5) | ⚪ PASS (44.5) |
 | `Sun 12:00p` JAX (T.Lawrence) @ NYG (J.McCarthy) 🌤️ | JAX 26.5 - 19.8 NYG | 💎 **JAX** (73%) | ⚪ PASS (NYG +6.0) | ⚪ PASS (45.5) |
 | `Sun 12:00p` MIA (K.McCord) @ BUF (J.Allen) 🌤️ | MIA 14.4 - 28.5 BUF | 💎 **BUF** (86%) | 👉 **MIA +16.5** (+2.5) | ⚪ PASS (45.5) |
