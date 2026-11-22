@@ -34,7 +34,7 @@ def normalize_qb(name):
 # OFFICIAL 32-TEAM STARTING QUARTERBACK REGISTRY
 # ---------------------------------------------------------
 OFFICIAL_STARTERS = {
-    'ARI': 'C.Beck',         # Carson Beck
+    'ARI': 'J.Johnson',      # Josh Johnson (Beck out Week 11)
     'ATL': 'M.Penix',        # Michael Penix Jr.
     'BAL': 'J.Brissett',     # Jacoby Brissett
     'BUF': 'J.Allen',        # Josh Allen
@@ -56,7 +56,7 @@ OFFICIAL_STARTERS = {
     'LAR': 'M.Stafford',
     'MIA': 'K.McCord',       # Kyle McCord
     'MIN': 'K.Cousins',      # Kirk Cousins
-    'NE':  'D.Maye',         # Drake Maye
+    'NE':  'D.Maye',         # Drake Maye (Injured - on Bye Week 11)
     'NO':  'T.Shough',       # Tyler Shough
     'NYG': 'J.McCarthy',     # J.J. McCarthy
     'NYJ': 'G.Smith',        # Geno Smith
