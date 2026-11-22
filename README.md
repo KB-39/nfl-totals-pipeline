@@ -1,50 +1,63 @@
-# 🏈 NFL Master Dashboard — Week 11
+# 🏈 NFL Master Dashboard (v2.0) — Week 11
 
-**Last Updated:** `Sat, Nov 21, 2026 • 11:06 AM CST`  
+**Last Updated:** `Sun, Nov 22, 2026 • 10:50 AM CST`  
 **Market Lines Loaded:** `12/12 Spreads` • `12/12 Totals`  
-> **Key:** `💎` 70%+ / 6+ Edge • `🔥` 62–69% / 4–5.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Moderate Lean
+> **Key:** `💎` 60%+ Total / 5+ Edge / 70%+ Fav • `🔥` 56–59% / 3.5–4.9 Edge • `👑` 62–69% Fav • `🐶` Underdog Flip • `👉` Lean
 
 ### ⚠️ QB Mismatch Alert (Schedule Differs from `config.py`)
-- **ARI:** `config.py` has `C.Beck`, schedule lists `Gardner Minshew`
+- **ARI:** `config.py` has `C.Beck`, schedule lists `Josh Johnson`
 - **BAL:** `config.py` has `J.Brissett`, schedule lists `Tyler Huntley`
 
-## 💎 Extreme Outliers (70%+ / 6.0+ Edge)
-- **PIT @ PHI** (`Sun 3:25p` 🌤️): 💎 Spread: **PHI +3.5** (+14.7) | 👉 Total: **OVER 37.5** (54.4%)
-- **LV @ DEN** (`Sun 3:25p` 🌤️): 💎 Winner: **DEN** (75%) | 👉 Total: **OVER 40.5** (54.9%) *(was 39.5 📈)*
-- **MIA @ BUF** (`Sun 12:00p` 🌤️): 💎 Winner: **BUF** (75%) | 💎 Spread: **MIA +16.5** (+7.4) | 👉 Total: **UNDER 44.5** (55.6%) *(was 47.5 📉)*
-- **ARI @ KC** (`Sun 12:00p` 🌤️): 💎 Spread: **ARI +15.5** (+11.1) *(was +16.5)* | 👉 Total: **OVER 40.5** (53.3%) *(was 41.5 📉)*
-- **NO @ CHI** (`Sun 12:00p` 🌤️): 💎 Spread: **NO +11.5** (+10.0) *(was +10.0)* | 👉 Total: **UNDER 48.5** (61.1%)
-- **TEN @ DAL** (`Sun 12:00p` 🌤️): 💎 Spread: **TEN +7.5** (+6.8) | 💎 Total: **UNDER 54.5** (80.8%) *(was 53.5 📈)*
+## 🚨 Today's Games Spotlight (Sunday)
+- `Sun 12:00p` **ARI @ KC** (`ARI 15.4 - 28.9 KC`) | Winner: 💎 **KC** (85%) | ⚪ PASS (KC -15.5) | ⚪ PASS (40.5)
+- `Sun 12:00p` **BAL @ CAR** (`BAL 20.1 - 22.7 CAR`) | Winner: 👉 **CAR** (57%) | ⚪ PASS (CAR -2.5) | ⚪ PASS (44.5)
+- `Sun 12:00p` **JAX @ NYG** (`JAX 26.5 - 19.8 NYG`) | Winner: 💎 **JAX** (73%) | ⚪ PASS (NYG +6.0) | ⚪ PASS (45.5)
+- `Sun 12:00p` **MIA @ BUF** (`MIA 14.4 - 28.5 BUF`) | Winner: 💎 **BUF** (86%) | 👉 **MIA +16.5** (+2.5) | ⚪ PASS (45.5)
+- `Sun 12:00p` **NO @ CHI** (`NO 18.3 - 26.9 CHI`) | Winner: 💎 **CHI** (75%) | 👉 **NO +11.5** (+2.9) | ⚪ PASS (47.5)
+- `Sun 12:00p` **TB @ DET** (`TB 19.7 - 25.5 DET`) | Winner: 👑 **DET** (67%) | 👉 **DET -3.5** (+2.3) | ⚪ PASS (48.5)
+- `Sun 12:00p` **TEN @ DAL** (`TEN 20.5 - 24.5 DAL`) | Winner: 👉 **DAL** (62%) | 👉 **TEN +7.5** (+3.5) | 👉 **UNDER 55.5** (55.5%)
+- `Sun 3:05p` **NYJ @ LAC** (`NYJ 24.7 - 19.2 LAC`) | Winner: 🐶 **NYJ** (69% UPSET) | 💎 **NYJ +3.0** (+8.5) | ⚪ PASS (43.5)
+- `Sun 3:25p` **LV @ DEN** (`LV 17.5 - 27.3 DEN`) | Winner: 💎 **DEN** (78%) | ⚪ PASS (DEN -10.5) | ⚪ PASS (40.5)
+- `Sun 3:25p` **PIT @ PHI** (`PIT 21.7 - 20.3 PHI`) | Winner: 👉 **PIT** (57%) | 👉 **PHI +3.5** (+2.1) | ⚪ PASS (37.5)
+- `Sun 7:20p` **MIN @ SF** (`MIN 19.0 - 27.6 SF`) | Winner: 💎 **SF** (75%) | 💎 **SF -3.5** (+5.1) | ⚪ PASS (46.5)
 
-## 🔥 Strong Signals (62–69% / 4.0–5.9 Edge)
-- **CIN @ WAS** (`Mon 7:15p` 🌤️): 👉 Spread: **WAS +6.0** (+2.1) | 🔥 Total: **UNDER 53.5** (68.5%)
-- **TB @ DET** (`Sun 12:00p` 🏟️ Dome) *[🏟️ Dome Shootout]*: 👉 Spread: **TB +4.5** (+2.4) *(was +5.5)* | 🔥 Total: **OVER 46.5** (62.4%)
-- **NYJ @ LAC** (`Sun 3:05p` 🏟️ Dome) *[🏟️ Dome Shootout]*: 🔥 Spread: **NYJ +3.0** (+4.4) *(was +3.5)* | 👉 Total: **OVER 42.5** (54.1%) *(was 40.5 📈)*
+## 💎 Extreme Outliers
+- **ARI @ KC** (`Sun 12:00p` 🌤️): 💎 Winner: **KC** (85%)
+- **JAX @ NYG** (`Sun 12:00p` 🌤️): 💎 Winner: **JAX** (73%)
+- **MIA @ BUF** (`Sun 12:00p` 🌤️): 💎 Winner: **BUF** (86%) | 👉 Spread: **MIA +16.5** (+2.5)
+- **NO @ CHI** (`Sun 12:00p` 🌤️): 💎 Winner: **CHI** (75%) | 👉 Spread: **NO +11.5** (+2.9)
+- **NYJ @ LAC** (`Sun 3:05p` 🏟️ Dome): 💎 Spread: **NYJ +3.0** (+8.5)
+- **LV @ DEN** (`Sun 3:25p` 🌤️): 💎 Winner: **DEN** (78%)
+- **MIN @ SF** (`Sun 7:20p` 🌤️) *[⚡ Blowout Script • 🌍 International]*: 💎 Winner: **SF** (75%) | 💎 Spread: **SF -3.5** (+5.1)
+- **CIN @ WAS** (`Mon 7:15p` 🌤️): 💎 Winner: **CIN** (76%) | 👉 Total: **UNDER 54.5** (53.5%)
 
-## 🐶 Model Underdog Flips (Projected to Win Outright)
-- 🐶 **PIT @ PHI** (`Sun 3:25p`): Model flips underdog **PHI** to win outright (79%)
-- 🐶 **NYJ @ LAC** (`Sun 3:05p`): Model flips underdog **NYJ** to win outright (54%)
-- 🐶 **BAL @ CAR** (`Sun 12:00p`): Model flips underdog **BAL** to win outright (51%)
+## 🔥 Strong Signals
+*No strong tier signals active.*
 
-## 👉 Moderate Leans (53–61% / 2.0–3.9 Edge)
-- **BAL @ CAR** (`Sun 12:00p` 🌤️): 👉 Spread: **BAL +3.0** (+3.3) *(was +2.5)*
+## 🐶 Model Underdog Flips
+- 🐶 **NYJ @ LAC** (`Sun 3:05p`): Model flips underdog **NYJ** outright (69%)
 
-## 📊 Week 11 Full Slate
+## 👉 Moderate Leans
+- **TB @ DET** (`Sun 12:00p` 🏟️ Dome): 👉 Spread: **DET -3.5** (+2.3)
+- **TEN @ DAL** (`Sun 12:00p` 🌤️): 👉 Spread: **TEN +7.5** (+3.5) | 👉 Total: **UNDER 55.5** (55.5%)
+- **PIT @ PHI** (`Sun 3:25p` 🌤️): 👉 Spread: **PHI +3.5** (+2.1)
+
+## 📊 Week 11 Chronological Slate
 
 | Kickoff, Matchup & Weather | Projected Score | Winner | Spread Decision | Total Decision |
 |----------------------------|:---------------:|:------:|:---------------:|:--------------:|
-| `Sun 3:25p` PIT (A.Rodgers) @ PHI (J.Milton) 🌤️ | PIT 13.9 - 25.1 PHI | 🐶 **PHI** (79% UPSET) | 💎 **PHI +3.5** (+14.7) | 👉 **OVER 37.5** (54.4%) |
-| `Sun 3:25p` LV (F.Mendoza) @ DEN (B.Nix) 🌤️ | LV 16.4 - 25.8 DEN | 💎 **DEN** (75%) | ⚪ PASS (DEN -10.5) | 👉 **OVER 40.5** (54.9%) *(was 39.5 📈)* |
-| `Sun 12:00p` MIA (K.McCord) @ BUF (J.Allen) 🌤️ | MIA 16.7 - 25.9 BUF | 💎 **BUF** (75%) | 💎 **MIA +16.5** (+7.4) | 👉 **UNDER 44.5** (55.6%) *(was 47.5 📉)* |
-| `Sun 12:00p` JAX (T.Lawrence) @ NYG (J.McCarthy) 🌤️ | JAX 26.0 - 20.0 NYG | 👑 **JAX** (67%) | ⚪ PASS (NYG +6.0) | ⚪ PASS (46.5) |
-| `Sun 12:00p` ARI (C.Beck (DEBUT) ⚠️) @ KC (P.Mahomes) 🌤️ | ARI 18.6 - 23.0 KC | 👑 **KC** (62%) | 💎 **ARI +15.5** (+11.1) *(was +16.5)* | 👉 **OVER 40.5** (53.3%) *(was 41.5 📉)* |
-| `Mon 7:15p` CIN (J.Burrow) @ WAS (J.Daniels) 🌤️ | CIN 25.5 - 21.5 WAS | 👉 **CIN** (61%) | 👉 **WAS +6.0** (+2.1) | 🔥 **UNDER 53.5** (68.5%) |
-| `Sun 7:20p` MIN (K.Cousins) @ SF (B.Purdy) 🌤️ 🌍 Neutral | MIN 21.0 - 24.7 SF | 👉 **SF** (60%) | ⚪ PASS (SF -3.5) | ⚪ PASS (46.5 *(was 45.5 📈)*) |
-| `Sun 12:00p` TB (B.Mayfield) @ DET (J.Goff) 🏟️ Dome | TB 24.3 - 26.4 DET | 👉 **DET** (56%) | 👉 **TB +4.5** (+2.4) *(was +5.5)* | 🔥 **OVER 46.5** (62.4%) |
-| `Sun 12:00p` NO (T.Shough) @ CHI (C.Williams) 🌤️ | NO 21.6 - 23.1 CHI | 👉 **CHI** (54%) | 💎 **NO +11.5** (+10.0) *(was +10.0)* | 👉 **UNDER 48.5** (61.1%) |
-| `Sun 3:05p` NYJ (G.Smith) @ LAC (J.Herbert) 🏟️ Dome | NYJ 22.6 - 21.3 LAC | 🐶 **NYJ** (54% UPSET) | 🔥 **NYJ +3.0** (+4.4) *(was +3.5)* | 👉 **OVER 42.5** (54.1%) *(was 40.5 📈)* |
-| `Sun 12:00p` TEN (C.Ward) @ DAL (D.Prescott) 🌤️ | TEN 21.0 - 21.7 DAL | 👉 **DAL** (52%) | 💎 **TEN +7.5** (+6.8) | 💎 **UNDER 54.5** (80.8%) *(was 53.5 📈)* |
-| `Sun 12:00p` BAL (J.Brissett ⚠️) @ CAR (B.Young) 🌤️ | BAL 22.3 - 22.0 CAR | 🐶 **BAL** (51% UPSET) | 👉 **BAL +3.0** (+3.3) *(was +2.5)* | ⚪ PASS (43.5 *(was 44.5 📉)*) |
+| `Sun 12:00p` ARI (C.Beck (DEBUT) ⚠️) @ KC (P.Mahomes) 🌤️ | ARI 15.4 - 28.9 KC | 💎 **KC** (85%) | ⚪ PASS (KC -15.5) | ⚪ PASS (40.5) |
+| `Sun 12:00p` BAL (J.Brissett ⚠️) @ CAR (B.Young) 🌤️ | BAL 20.1 - 22.7 CAR | 👉 **CAR** (57%) | ⚪ PASS (CAR -2.5) | ⚪ PASS (44.5) |
+| `Sun 12:00p` JAX (T.Lawrence) @ NYG (J.McCarthy) 🌤️ | JAX 26.5 - 19.8 NYG | 💎 **JAX** (73%) | ⚪ PASS (NYG +6.0) | ⚪ PASS (45.5) |
+| `Sun 12:00p` MIA (K.McCord) @ BUF (J.Allen) 🌤️ | MIA 14.4 - 28.5 BUF | 💎 **BUF** (86%) | 👉 **MIA +16.5** (+2.5) | ⚪ PASS (45.5) |
+| `Sun 12:00p` NO (T.Shough) @ CHI (C.Williams) 🌤️ | NO 18.3 - 26.9 CHI | 💎 **CHI** (75%) | 👉 **NO +11.5** (+2.9) | ⚪ PASS (47.5) |
+| `Sun 12:00p` TB (B.Mayfield) @ DET (J.Goff) 🏟️ Dome | TB 19.7 - 25.5 DET | 👑 **DET** (67%) | 👉 **DET -3.5** (+2.3) | ⚪ PASS (48.5) |
+| `Sun 12:00p` TEN (C.Ward) @ DAL (D.Prescott) 🌤️ | TEN 20.5 - 24.5 DAL | 👉 **DAL** (62%) | 👉 **TEN +7.5** (+3.5) | 👉 **UNDER 55.5** (55.5%) |
+| `Sun 3:05p` NYJ (G.Smith) @ LAC (J.Herbert) 🏟️ Dome | NYJ 24.7 - 19.2 LAC | 🐶 **NYJ** (69% UPSET) | 💎 **NYJ +3.0** (+8.5) | ⚪ PASS (43.5) |
+| `Sun 3:25p` LV (F.Mendoza) @ DEN (B.Nix) 🌤️ | LV 17.5 - 27.3 DEN | 💎 **DEN** (78%) | ⚪ PASS (DEN -10.5) | ⚪ PASS (40.5) |
+| `Sun 3:25p` PIT (A.Rodgers) @ PHI (J.Milton) 🌤️ | PIT 21.7 - 20.3 PHI | 👉 **PIT** (57%) | 👉 **PHI +3.5** (+2.1) | ⚪ PASS (37.5) |
+| `Sun 7:20p` MIN (K.Cousins) @ SF (B.Purdy) 🌤️ 🌍 Neutral | MIN 19.0 - 27.6 SF | 💎 **SF** (75%) | 💎 **SF -3.5** (+5.1) | ⚪ PASS (46.5) |
+| `Mon 7:15p` CIN (J.Burrow) @ WAS (J.Daniels) 🌤️ | CIN 28.5 - 20.5 WAS | 💎 **CIN** (76%) | ⚪ PASS (WAS +6.0) | 👉 **UNDER 54.5** (53.5%) |
 
 ---
 
@@ -58,13 +71,13 @@
 | 👉 **Mild Favs (50%–61% Win Prob)** | 0–0 | — |
 | 🐶 **Underdog Outright Flips** | 0–0 | — |
 | **All Spread Edges ($\ge 2.0$ pts)** | **1–2** | 33.3% |
-| 💎 **Extreme Spreads ($\ge 6.0$ pts)** | **1–0** | 100.0% |
-| 🔥 **Strong Spreads (4.0–5.9 pts)** | 0–0 | — |
-| 👉 **Moderate Spreads (2.0–3.9 pts)** | **0–2** | 0.0% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **1–0** | 100.0% |
+| 🔥 **Strong Spreads (3.5–4.9 pts)** | **0–1** | 0.0% |
+| 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–1** | 0.0% |
 | **All Totals ($\ge 53\%$)** *(Total MAE: 9.42)* | **2–1** | 66.7% |
-| 💎 **Extreme Totals ($\ge 70\%$)** | 0–0 | — |
-| 🔥 **Strong Totals (62%–69%)** | **0–1** | 0.0% |
-| 👉 **Moderate Totals (53%–61%)** | **2–0** | 100.0% |
+| 💎 **Extreme Totals ($\ge 60\%$)** | **0–1** | 0.0% |
+| 🔥 **Strong Totals (56%–59%)** | **1–0** | 100.0% |
+| 👉 **Moderate Totals (53%–55%)** | **1–0** | 100.0% |
 
 ### 📅 Performance by Week
 
@@ -77,9 +90,9 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
-| Wk 11 | IND @ HOU | IND 18.3-24.5 HOU | **IND 3-26 HOU** | ✅ HOU | ❌ 👉IND +10.0 | ✅ 👉U 44.5 |
-| Wk 10 | LAC @ BAL | LAC 17.6-24.1 BAL | **LAC 23-20 BAL** | ❌ BAL | ❌ 👉BAL -4.5 | ✅ 👉O 38.5 |
-| Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ 💎CIN -4.5 | ❌ 🔥U 49.5 |
+| Wk 11 | IND @ HOU | IND 18.3-24.5 HOU | **IND 3-26 HOU** | ✅ HOU | ❌ 🔥IND +10.0 | ✅ 👉U 44.5 |
+| Wk 10 | LAC @ BAL | LAC 17.6-24.1 BAL | **LAC 23-20 BAL** | ❌ BAL | ❌ 👉BAL -4.5 | ✅ 🔥O 38.5 |
+| Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ 💎CIN -4.5 | ❌ 💎U 49.5 |
 
 ---
 
@@ -89,6 +102,6 @@
 
 ---
 
-### ⚙️ Pipeline Rules & Architecture
-- **Pure Mathematics:** Zero sportsbook scraping, zero betting advice. All features strictly trailing (`shift(1)`) with zero look-ahead bias.
+### ⚙️ v2.0 Pipeline Architecture
+- **Direct Margin & RidgeCV Engine:** Trained on 2019–2025 with empirical probability calibration, season-damped EWMA, rest days, and normalized QB efficiency.
 - **Automation:** Runs daily at 4:00 AM CST, Thu/Mon at 5:30 PM CST, & Sun at 10:30 AM CST via GitHub Actions.
