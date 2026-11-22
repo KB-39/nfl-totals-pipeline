@@ -81,7 +81,7 @@ def build_features():
     rolling_stats = []
     for _, team_data in stats.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
-        td = compute_damped_ewm(td, feature_cols, config.ROLLING_WINDOW, anchors, decay=0.35)
+        td = compute_season_damped_ewm(td, feature_cols, config.ROLLING_WINDOW, anchors, decay=0.35)
         rolling_stats.append(td)
         
     all_rolling_stats = pd.concat(rolling_stats)
@@ -103,12 +103,10 @@ def build_features():
     alpha_qb = 2.0 / (10.0 + 1.0)
     for _, qb_data in qb_stats.groupby('qb_key'):
         qd = qb_data.sort_values(by=['season', 'week']).copy()
-        prior_epas, prior_snaps = [], []
+        prior_epas = []
         ewm_val, cum_snaps = np.nan, 0
         for _, r in qd.iterrows():
-            # If < 30 prior dropbacks, strictly assign empirical backup baseline
             prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline)
-            prior_snaps.append(cum_snaps)
             ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
             cum_snaps += int(r.get('starter_dropbacks', 30))
         qd['rolling_qb_epa'] = prior_epas
