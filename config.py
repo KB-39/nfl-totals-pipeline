@@ -1,11 +1,11 @@
 import os
 
 # ---------------------------------------------------------
-# v2.0 PIPELINE CONFIGURATION
+# v2.0 PIPELINE CONFIGURATION (MODERN ERA TRAINING)
 # ---------------------------------------------------------
 
 DATA_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
-TRAIN_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+TRAIN_YEARS = [2022, 2023, 2024, 2025]
 TEST_YEARS = [2026]
 
 ROLLING_WINDOW = 8
