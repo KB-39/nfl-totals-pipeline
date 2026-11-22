@@ -10,7 +10,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v2.0 Direct Margin Model (RidgeCV + Win & Cover Calibrators)...")
+    print("Training v2.0 Direct Margin Model (Modern 2022-2025 + Unbiased Spread Calibrator)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -28,7 +28,6 @@ def train_spread_models():
     X_train, y_train = train_df[feature_cols], train_df['actual_margin']
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
 
-    # 1. Direct Margin Model with RidgeCV (Cures Double-Shrinkage Underdog Bias)
     margin_pipe = Pipeline([
         ('scaler', StandardScaler()),
         ('ridge', RidgeCV(alphas=[25.0, 50.0, 100.0, 250.0, 500.0, 1000.0], cv=5))
@@ -37,24 +36,20 @@ def train_spread_models():
     best_alpha = float(margin_pipe.named_steps['ridge'].alpha_)
     print(f" -> Optimal Margin Alpha learned by RidgeCV: {best_alpha}")
 
-    # 2. Out-of-Fold CV Predictions for Empirical Calibrators
     oof_pipe = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     oof_margin = cross_val_predict(oof_pipe, X_train, y_train, cv=5)
     margin_std = float(np.std(y_train - oof_margin))
 
-    # Calibrate Win Probability from Margin
     win_mask = y_train != 0
     win_cal = LogisticRegression()
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
 
-    # Calibrate Spread Cover Probability from (Model Margin - Market Spread)
     sp_mask = train_df['spread_line'].notnull() & (y_train != train_df['spread_line'])
     X_sp_cal = (oof_margin[sp_mask] - train_df.loc[sp_mask, 'spread_line']).values.reshape(-1, 1)
     y_sp_cal = (y_train[sp_mask] > train_df.loc[sp_mask, 'spread_line']).astype(int)
-    spread_cal = LogisticRegression()
+    spread_cal = LogisticRegression(fit_intercept=False)
     spread_cal.fit(X_sp_cal, y_sp_cal)
 
-    # Save Models & Calibrators
     with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f:
         pickle.dump(margin_pipe, f)
     with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f:
@@ -64,7 +59,6 @@ def train_spread_models():
     with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f:
         pickle.dump(margin_std, f)
 
-    # 3. Evaluate on 2026 Holdout
     test_margin = margin_pipe.predict(X_test)
     baseline_margin = np.full(len(y_test), y_train.mean())
     
