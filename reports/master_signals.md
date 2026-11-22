@@ -1,6 +1,6 @@
 # 🏈 NFL Master Dashboard (v2.0) — Week 11
 
-**Updated:** `Sun, Nov 22, 2026 • 11:32 AM CST` • **Lines:** `12/12 Spreads` / `12/12 Totals`
+**Updated:** `Sun, Nov 22, 2026 • 11:36 AM CST` • **Lines:** `12/12 Spreads` / `12/12 Totals`
 > `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `🔹` Slight Lean • `🏟️` Dome • `💨` Wind
 
 ### ⚠️ QB Mismatch Alert (`config.py` vs Schedule)
