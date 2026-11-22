@@ -7,7 +7,6 @@ import config
 def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
     
-    # 1. Fetch Game Schedules
     schedules = nfl.import_schedules(config.DATA_YEARS)
     schedules = schedules[schedules['game_type'].isin(['REG', 'POST'])].copy()
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
@@ -16,6 +15,7 @@ def build_dataset():
         'game_id', 'season', 'week', 'game_type', 
         'weekday', 'gametime', 'location',
         'home_team', 'away_team', 'home_score', 'away_score', 
+        'home_rest', 'away_rest',
         'home_qb_name', 'away_qb_name',
         'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
     ]
@@ -37,7 +37,6 @@ def build_dataset():
         
     pbp = pd.concat(pbp_list, ignore_index=True)
 
-    # Pre-compute play flags
     valid_plays = pbp[pbp['play_type'].isin(['pass', 'run'])].copy()
     valid_plays['is_early_down'] = valid_plays['down'].isin([1.0, 2.0])
     valid_plays['is_explosive'] = (valid_plays['yards_gained'] >= 20).astype(int)
@@ -45,7 +44,7 @@ def build_dataset():
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # 3. Process Offensive Statistics
+    # 3. Offensive Statistics
     print("Aggregating Garbage-Time Filtered Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
@@ -56,27 +55,21 @@ def build_dataset():
         if len(comp) < 10:
             comp = group
             
-        epa_per_play = comp['epa'].mean()
-        explosive_rate = comp['is_explosive'].mean()
-        
         early_downs = comp[comp['is_early_down']]
-        early_down_success_rate = early_downs['success'].mean() if len(early_downs) > 0 else 0.0
-        
         rz_plays = comp[comp['in_redzone']]
-        rz_td_rate = rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
             
         off_stats.append({
             'game_id': game_id,
             'team': team,
-            'off_epa_per_play': epa_per_play,
+            'off_epa_per_play': comp['epa'].mean(),
             'off_snaps': snaps,
-            'off_early_down_success_rate': early_down_success_rate,
-            'off_explosive_rate': explosive_rate,
-            'off_redzone_td_rate': rz_td_rate
+            'off_early_down_success_rate': early_downs['success'].mean() if len(early_downs) > 0 else 0.0,
+            'off_explosive_rate': comp['is_explosive'].mean(),
+            'off_redzone_td_rate': rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # 4. Process Symmetrical Defensive Statistics
+    # 4. Symmetrical Defensive Statistics
     print("Aggregating Symmetrical Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
@@ -85,24 +78,19 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
-            
-        def_epa = comp['epa'].mean()
-        def_explosive = comp['is_explosive'].mean()
-        
         rz_def = comp[comp['in_redzone']]
-        def_rz_td = rz_def['touchdown'].mean() if len(rz_def) > 0 else 0.0
         
         def_stats.append({
             'game_id': game_id,
             'team': team,
-            'def_epa_per_play': def_epa,
-            'def_explosive_rate': def_explosive,
-            'def_redzone_td_rate': def_rz_td
+            'def_epa_per_play': comp['epa'].mean(),
+            'def_explosive_rate': comp['is_explosive'].mean(),
+            'def_redzone_td_rate': rz_def['touchdown'].mean() if len(rz_def) > 0 else 0.0
         })
     def_stats_df = pd.DataFrame(def_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # 5. Extract Individual QB Stats
+    # 5. Individual QB Stats with Normalized Key
     print("Extracting competitive quarterback efficiency...")
     pbp_pass = valid_plays[(valid_plays['play_type'] == 'pass') & (valid_plays['posteam'].notnull()) & (valid_plays['passer_player_name'].notnull())]
     
@@ -110,7 +98,6 @@ def build_dataset():
     for (game_id, team), group in pbp_pass.groupby(['game_id', 'posteam']):
         top_qb = group['passer_player_name'].value_counts().index[0]
         qb_plays = group[group['passer_player_name'] == top_qb]
-        
         comp_qb = qb_plays[qb_plays['is_competitive']]
         if len(comp_qb) < 5:
             comp_qb = qb_plays
@@ -119,6 +106,7 @@ def build_dataset():
             'game_id': game_id,
             'team': team,
             'starter_qb': top_qb,
+            'qb_key': config.normalize_qb(top_qb),
             'starter_epa': comp_qb['epa'].mean(),
             'starter_dropbacks': len(qb_plays)
         })
@@ -128,7 +116,7 @@ def build_dataset():
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"Enhanced datasets saved to {config.DATA_DIR}/")
+    print(f"v2.0 datasets saved to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
