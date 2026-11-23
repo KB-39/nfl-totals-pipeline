@@ -1,15 +1,15 @@
 # 🏈 NFL Master Dashboard (v2.0) — Week 11
 
-**Updated:** `Mon, Nov 23, 2026 • 01:38 PM CST` • **Lines:** `1/1 Spreads` / `1/1 Totals`
-> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `🔹` Slight Lean • `🏟️` Dome • `💨` Wind
+**Updated:** `Mon, Nov 23, 2026 • 02:25 PM CST` • **Lines:** `1/1 Spreads` / `1/1 Totals`
+> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `⚪ PASS` Fair Line / No Edge
 
 ## 🚨 Tonight's Primetime Game (Monday)
 - `Mon 7:15p` **CIN @ WAS** (`CIN 28.5 - 19.5 WAS`) | 💎 **CIN** (78%) | 👉 **CIN -6.0** (+2.9) | 🔥 **UNDER 54.5** (59.6%)
 
-## 📐 Category 1: All Spread Picks (Strongest First)
+## 📐 Category 1: Actionable Spread Edges
 - 👉 **CIN -6.0** (+2.9 edge) • *CIN @ WAS* (`Mon 7:15p`)
 
-## 🔢 Category 2: All Over / Under Picks (Strongest First)
+## 🔢 Category 2: Actionable Over / Under Totals
 - 🔥 **CIN @ WAS UNDER 54.5** (59.6% | Proj: 48.0) 🌤️ • `Mon 7:15p`
 
 ## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips
@@ -34,7 +34,7 @@
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
 | 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
-| **All Spread Edges ($\ge 2.0$ pts)** | **4–4** | 50.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **4–4** | 50.0% |
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **3–1** | 75.0% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–2** | 0.0% |
@@ -48,8 +48,8 @@
 
 ### 📅 Performance by Week
 
-| Week | Games | Outright Winners | Spread Edges | Totals Calls |
-|:----:|:-----:|:----------------:|:------------:|:------------:|
+| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
+|:----:|:-----:|:----------------:|:-------------------:|:------------:|
 | Week 11 | 12 | **10–2** (83%) | 3–3 | 5–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -86,5 +86,5 @@
 ---
 
 ### ⚙️ v2.0 Pipeline Architecture
-- **Pure Math:** RidgeCV (2019–2025) • Empirical Probability Calibration • Season-Damped EWMA • Zero Look-Ahead Bias.
+- **Pure Math:** RidgeCV (2022–2025) • Empirical Probability Calibration • Blowout Risk Guardrails • Season-Damped EWMA.
 - **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.

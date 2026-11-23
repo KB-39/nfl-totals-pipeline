@@ -7,7 +7,7 @@
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
 | 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
-| **All Spread Edges ($\ge 2.0$ pts)** | **4–4** | 50.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **4–4** | 50.0% |
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **3–1** | 75.0% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–2** | 0.0% |
@@ -18,8 +18,8 @@
 
 ### 📅 Performance by Week
 
-| Week | Games | Outright Winners | Spread Edges | Totals Calls |
-|:----:|:-----:|:----------------:|:------------:|:------------:|
+| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
+|:----:|:-----:|:----------------:|:-------------------:|:------------:|
 | Week 11 | 12 | **10–2** (83%) | 3–3 | 5–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
