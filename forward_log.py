@@ -10,15 +10,32 @@ def is_dog_pick(row):
         return False
     return pw != (row['home_team'] if sl > 0 else row['away_team'])
 
-def score_spread_bucket(df, min_edge, max_edge=999.0):
-    sub = df[(df['spread_diff'].abs() >= min_edge) & (df['spread_diff'].abs() < max_edge)]
+def is_blowout_risk_row(row, qb_career_snaps):
+    diff, mkt = row.get('spread_diff'), row.get('spread_line')
+    if pd.isnull(diff) or pd.isnull(mkt) or abs(mkt) < 7.0:
+        return False
+    is_dog_pick = (diff < 0 and mkt > 0) or (diff > 0 and mkt < 0)
+    if not is_dog_pick:
+        return False
+    dog_team = row['away_team'] if (diff < 0 and mkt > 0) else row['home_team']
+    dog_qb = row.get('away_qb_display') if dog_team == row['away_team'] else row.get('home_qb_display')
+    if "(DEBUT)" in str(dog_qb):
+        return True
+    snaps = qb_career_snaps.get(config.normalize_qb(str(dog_qb)), 0)
+    return snaps < 150
+
+def score_spread_bucket(df, min_edge, max_edge, qb_snaps):
     hits, total = 0, 0
-    for _, row in sub.iterrows():
+    for _, row in df.iterrows():
+        if is_blowout_risk_row(row, qb_snaps):
+            continue
         mkt, act, diff = row.get('spread_line'), row.get('actual_margin'), row.get('spread_diff')
         if pd.notnull(mkt) and pd.notnull(act) and act != mkt:
-            total += 1
-            if (diff >= min_edge and act > mkt) or (diff <= -min_edge and act < mkt):
-                hits += 1
+            abs_diff = abs(diff)
+            if min_edge <= abs_diff < max_edge:
+                total += 1
+                if (diff >= min_edge and act > mkt) or (diff <= -min_edge and act < mkt):
+                    hits += 1
     return hits, total
 
 def score_total_bucket(df, min_prob, max_prob=1.01):
@@ -41,10 +58,11 @@ def fmt_rec(hits, total):
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
 def log_and_score():
-    print("Executing v2.0 Pre-Game Locking & Calibrated Forward Scoring...")
+    print("Executing Disciplined Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
+    qb_stats_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     
     hist_totals_path = os.path.join(config.LOGS_DIR, 'historical_totals_log.csv')
     hist_spreads_path = os.path.join(config.LOGS_DIR, 'historical_spreads_log.csv')
@@ -57,13 +75,18 @@ def log_and_score():
     latest_spreads = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
 
-    # 1. Preserve Opening Lines Separately (keep='first') for Line Movement Display
-    open_cols = ['game_id', 'spread_line', 'total_line']
-    curr_open = pd.merge(
-        latest_spreads[['game_id', 'spread_line']],
-        latest_totals[['game_id', 'total_line']],
-        on='game_id', how='outer'
-    )
+    qb_career_snaps = {}
+    if os.path.exists(qb_stats_path):
+        try:
+            qbs = pd.read_csv(qb_stats_path)
+            if 'qb_key' not in qbs.columns:
+                qbs['qb_key'] = qbs['starter_qb'].apply(config.normalize_qb)
+            qb_career_snaps = qbs.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
+        except Exception:
+            pass
+
+    # Opening Lines
+    curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
     if os.path.exists(open_lines_path):
         old_open = pd.read_csv(open_lines_path)
         all_open = pd.concat([old_open, curr_open]).drop_duplicates(subset=['game_id'], keep='first')
@@ -71,7 +94,6 @@ def log_and_score():
         all_open = curr_open.copy()
     all_open.to_csv(open_lines_path, index=False)
 
-    # 2. Update Historical Logs with Latest Pre-Game Snapshot ONLY for Unplayed Games (keep='last')
     unplayed_ids = set(schedules[schedules['home_score'].isna()]['game_id'])
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unplayed_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unplayed_ids)]
@@ -92,7 +114,6 @@ def log_and_score():
         hist_spreads = fresh_spreads.copy()
     hist_spreads.to_csv(hist_spreads_path, index=False)
 
-    # 3. Grade Completed Games
     sched_scores = schedules[['game_id', 'home_score', 'away_score', config.TARGET_COL]].dropna()
     for col in ['home_score', 'away_score', config.TARGET_COL]:
         if col in hist_totals.columns: hist_totals = hist_totals.drop(columns=[col])
@@ -119,10 +140,11 @@ def log_and_score():
     fav62_df = fav_df[(fav_df['win_probability'] >= 0.62) & (fav_df['win_probability'] < 0.70)]
     fav50_df = fav_df[fav_df['win_probability'] < 0.62]
 
-    sp_ext_h, sp_ext_t = score_spread_bucket(scored_spreads, 5.0)
-    sp_str_h, sp_str_t = score_spread_bucket(scored_spreads, 3.5, 5.0)
-    sp_mod_h, sp_mod_t = score_spread_bucket(scored_spreads, 2.0, 3.5)
-    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, 2.0)
+    # Spread Buckets with Blowout Guardrails Applied
+    sp_ext_h, sp_ext_t = score_spread_bucket(scored_spreads, 5.0, 999.0, qb_career_snaps)
+    sp_str_h, sp_str_t = score_spread_bucket(scored_spreads, 3.5, 5.0, qb_career_snaps)
+    sp_mod_h, sp_mod_t = score_spread_bucket(scored_spreads, 2.0, 3.5, qb_career_snaps)
+    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, 2.0, 999.0, qb_career_snaps)
 
     tot_ext_h, tot_ext_t = score_total_bucket(scored_totals, 0.60)
     tot_str_h, tot_str_t = score_total_bucket(scored_totals, 0.56, 0.60)
@@ -140,7 +162,7 @@ def log_and_score():
     report += f"| 👑 **Solid Favs (62%–69% Win Prob)** | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[0]} | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[1]} |\n"
     report += f"| 👉 **Mild Favs (50%–61% Win Prob)** | {fmt_rec(int(fav50_df['su_hit'].sum()), len(fav50_df))[0]} | {fmt_rec(int(fav50_df['su_hit'].sum()), len(fav50_df))[1]} |\n"
     report += f"| 🐶 **Underdog Outright Flips** | {fmt_rec(int(dog_df['su_hit'].sum()), len(dog_df))[0]} | {fmt_rec(int(dog_df['su_hit'].sum()), len(dog_df))[1]} |\n"
-    report += f"| **All Spread Edges ($\ge 2.0$ pts)** | {fmt_rec(sp_all_h, sp_all_t)[0]} | {fmt_rec(sp_all_h, sp_all_t)[1]} |\n"
+    report += f"| **Disciplined Spread Edges ($\ge 2.0$ pts)** | {fmt_rec(sp_all_h, sp_all_t)[0]} | {fmt_rec(sp_all_h, sp_all_t)[1]} |\n"
     report += f"| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | {fmt_rec(sp_ext_h, sp_ext_t)[0]} | {fmt_rec(sp_ext_h, sp_ext_t)[1]} |\n"
     report += f"| 🔥 **Strong Spreads (3.5–4.9 pts)** | {fmt_rec(sp_str_h, sp_str_t)[0]} | {fmt_rec(sp_str_h, sp_str_t)[1]} |\n"
     report += f"| 👉 **Moderate Spreads (2.0–3.4 pts)** | {fmt_rec(sp_mod_h, sp_mod_t)[0]} | {fmt_rec(sp_mod_h, sp_mod_t)[1]} |\n"
@@ -150,12 +172,12 @@ def log_and_score():
     report += f"| 👉 **Moderate Totals (53%–55%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
 
     report += "### 📅 Performance by Week\n\n"
-    report += "| Week | Games | Outright Winners | Spread Edges | Totals Calls |\n"
-    report += "|:----:|:-----:|:----------------:|:------------:|:------------:|\n"
+    report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n"
+    report += "|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
     for wk in sorted(scored_spreads['week'].dropna().unique(), reverse=True):
         wk_sp, wk_tot = scored_spreads[scored_spreads['week'] == wk], scored_totals[scored_totals['week'] == wk]
         w_su_h, w_su_t = int(wk_sp['su_hit'].sum()), len(wk_sp)
-        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, 2.0)
+        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, 2.0, 999.0, qb_career_snaps)
         w_tot_h, w_tot_t = score_total_bucket(wk_tot, 0.53)
         report += f"| Week {int(wk)} | {w_su_t} | **{w_su_h}–{w_su_t - w_su_h}** ({(w_su_h/w_su_t)*100:.0f}%) | {f'{w_sp_h}–{w_sp_t - w_sp_h}' if w_sp_t > 0 else '—'} | {f'{w_tot_h}–{w_tot_t - w_tot_h}' if w_tot_t > 0 else '—'} |\n"
 
@@ -175,10 +197,13 @@ def log_and_score():
 
         diff, mkt, act_m = r.get('spread_diff'), r.get('spread_line'), r['actual_margin']
         if pd.notnull(diff) and pd.notnull(mkt) and abs(diff) >= 2.0:
-            tier = "💎" if abs(diff) >= 5.0 else ("🔥" if abs(diff) >= 3.5 else "👉")
-            pick = (f"{home} -{abs(mkt):.1f}" if mkt > 0 else f"{home} +{abs(mkt):.1f}") if diff >= 2.0 else (f"{away} +{abs(mkt):.1f}" if mkt > 0 else f"{away} -{abs(mkt):.1f}")
-            hit = (act_m > mkt) if diff >= 2.0 else (act_m < mkt)
-            sp_badge = f"➖ {pick}" if act_m == mkt else (f"{'✅' if hit else '❌'} {tier}{pick}")
+            if is_blowout_risk_row(r, qb_career_snaps):
+                sp_badge = "⚠️ PASS (Blowout Risk)"
+            else:
+                tier = "💎" if abs(diff) >= 5.0 else ("🔥" if abs(diff) >= 3.5 else "👉")
+                pick = (f"{home} -{abs(mkt):.1f}" if mkt > 0 else f"{home} +{abs(mkt):.1f}") if diff >= 2.0 else (f"{away} +{abs(mkt):.1f}" if mkt > 0 else f"{away} -{abs(mkt):.1f}")
+                hit = (act_m > mkt) if diff >= 2.0 else (act_m < mkt)
+                sp_badge = f"➖ {pick}" if act_m == mkt else (f"{'✅' if hit else '❌'} {tier}{pick}")
         else:
             sp_badge = "⚪ PASS"
 
@@ -197,7 +222,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Master v2.0 performance report written: {report_path}")
+    print(f"Disciplined performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
