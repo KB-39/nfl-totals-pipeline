@@ -48,14 +48,25 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Zero-Pass Categorized Master Dashboard...")
+    print("Generating Disciplined Master Dashboard with Blowout Guardrails...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
+    qb_stats_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     
     totals_df = pd.read_csv(totals_path)
     spreads_df = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
+
+    qb_career_snaps = {}
+    if os.path.exists(qb_stats_path):
+        try:
+            qbs = pd.read_csv(qb_stats_path)
+            if 'qb_key' not in qbs.columns:
+                qbs['qb_key'] = qbs['starter_qb'].apply(config.normalize_qb)
+            qb_career_snaps = qbs.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
+        except Exception:
+            pass
 
     current_week = int(spreads_df['week'].min())
     spreads_df = spreads_df[spreads_df['week'] == current_week].copy()
@@ -73,6 +84,7 @@ def generate_master_signals():
         if overlap_meta: master_df = master_df.drop(columns=overlap_meta)
         master_df = pd.merge(master_df, sched_meta, on='game_id', how='left')
 
+    # Chronological Sort
     day_order = {'thursday': 0, 'friday': 1, 'saturday': 2, 'sunday': 3, 'monday': 4, 'tuesday': 5, 'wednesday': 6}
     master_df['_day_rank'] = master_df['weekday'].astype(str).str.lower().str.strip().map(day_order).fillna(3)
     master_df['_time_rank'] = master_df['gametime'].fillna('13:00').astype(str)
@@ -97,7 +109,7 @@ def generate_master_signals():
     today_weekday = cst_now.strftime("%A").lower()
 
     primetime_spotlight = []
-    spread_picks, total_picks, heavy_favs, dog_flips, qb_alerts, table_rows = [], [], [], [], [], []
+    spread_picks, total_picks, heavy_favs, dog_flips, blowout_risks, qb_alerts, table_rows = [], [], [], [], [], [], []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
@@ -139,7 +151,10 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION (ZERO PASS — ALWAYS PICKS A SIDE)
+        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL
+        spread_call = "⚪ PASS"
+        is_blowout_risk = False
+
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
             mkt_home = f"{home} -{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{home} +{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{home} PK")
@@ -147,18 +162,36 @@ def generate_master_signals():
 
             sp_move, open_s = "", open_spreads.get(gid)
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
-                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
+                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 2.0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
                 sp_move = f" *(was {open_str})*"
 
             abs_diff = abs(diff)
-            pick_str = mkt_home if diff >= 0 else mkt_away
-            icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else ("👉" if abs_diff >= 2.0 else "🔹"))
-            spread_call = f"{icon} **{pick_str}** (+{abs_diff:.1f}){sp_move}"
-            spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} edge){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+            pick_str = mkt_home if diff >= 2.0 else mkt_away
+            is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
+            dog_team = away if (diff < 0 and mkt_margin > 0) else home
+
+            # BLOWOUT TAIL GUARDRAIL: Underdog getting >= 7.0 pts with backup/rookie QB
+            if is_dog_pick and abs(mkt_margin) >= 7.0:
+                dog_qb = away_qb if dog_team == away else home_qb
+                dog_qkey = config.normalize_qb(dog_qb)
+                snaps = qb_career_snaps.get(dog_qkey, 0)
+                if "(DEBUT)" in str(dog_qb) or snaps < 150:
+                    is_blowout_risk = True
+                    spread_call = f"⚠️ PASS (Blowout Risk)"
+                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Model likes points, but {dog_team} starting backup/rookie {dog_qb} has high blowout tail-risk.*")
+
+            if not is_blowout_risk:
+                if abs_diff >= 2.0:
+                    icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
+                    spread_call = f"{icon} **{pick_str}** (+{abs_diff:.1f}){sp_move}"
+                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} edge){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                else:
+                    spread_call = f"⚪ PASS ({mkt_home})"
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION (ZERO PASS — ALWAYS PICKS OVER OR UNDER)
+        # 3. TOTAL DECISION (Strict Actionable Edge: >= 53.0%)
+        total_call = "⚪ PASS"
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
             t_line = row['total_line']
             fair_tot = row.get('projected_fair_total', t_line)
@@ -167,13 +200,15 @@ def generate_master_signals():
             if pd.notnull(open_t) and abs(t_line - open_t) >= 0.5:
                 tot_move = f" *(was {open_t:.1f} {'📈' if t_line > open_t else '📉'})*"
 
-            is_over = p_over >= p_under
-            prob = p_over if is_over else p_under
-            total_dir = "OVER" if is_over else "UNDER"
-            icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else ("👉" if prob >= 0.53 else "🔹"))
-
-            total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}%){tot_move}"
-            total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+            if p_over >= 0.53 or p_under >= 0.53:
+                is_over = p_over >= p_under
+                prob = p_over if is_over else p_under
+                total_dir = "OVER" if is_over else "UNDER"
+                icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
+                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}%){tot_move}"
+                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+            else:
+                total_call = f"⚪ PASS ({t_line:.1f} | Proj: {fair_tot:.1f}){tot_move}"
         else:
             total_call = "No Line"
 
@@ -187,9 +222,10 @@ def generate_master_signals():
     heavy_favs.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
+    # Assemble Dashboard
     dashboard = f"# 🏈 NFL Master Dashboard (v2.0) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `🔹` Slight Lean • `🏟️` Dome • `💨` Wind\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `⚪ PASS` Fair Line / No Edge\n\n"
 
     if qb_alerts:
         dashboard += "### ⚠️ QB Mismatch Alert (`config.py` vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
@@ -197,11 +233,16 @@ def generate_master_signals():
     if primetime_spotlight:
         dashboard += f"## 🚨 Tonight's Primetime Game ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
 
-    dashboard += "## 📐 Category 1: All Spread Picks (Strongest First)\n"
-    dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No spread lines posted yet.*\n\n"
+    dashboard += "## 📐 Category 1: Actionable Spread Edges\n"
+    dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No actionable spread edges active this week.*\n\n"
 
-    dashboard += "## 🔢 Category 2: All Over / Under Picks (Strongest First)\n"
-    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No total lines posted yet.*\n\n"
+    if blowout_risks:
+        dashboard += "## ⚠️ Blowout Risk Warnings (Backup QBs on Heavy Underdogs)\n"
+        dashboard += "*Linear model likes points on paper, but game has high avalanche/blowout tail-risk due to backup QB under center:*\n\n"
+        dashboard += "\n".join(blowout_risks) + "\n\n"
+
+    dashboard += "## 🔢 Category 2: Actionable Over / Under Totals\n"
+    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges (all market lines priced efficiently).*\n\n"
 
     dashboard += "## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips\n"
     if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
@@ -234,12 +275,12 @@ def generate_master_signals():
 
     readme_content += (
         "### ⚙️ v2.0 Pipeline Architecture\n"
-        "- **Pure Math:** RidgeCV (2019–2025) • Empirical Probability Calibration • Season-Damped EWMA • Zero Look-Ahead Bias.\n"
+        "- **Pure Math:** RidgeCV (2022–2025) • Empirical Probability Calibration • Blowout Risk Guardrails • Season-Damped EWMA.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("Zero-Pass Categorized README.md updated successfully!")
+    print("Disciplined mobile README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
