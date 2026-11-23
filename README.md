@@ -1,7 +1,10 @@
 # 🏈 NFL Master Dashboard (v2.0) — Week 11
 
-**Updated:** `Sun, Nov 22, 2026 • 10:45 PM CST` • **Lines:** `1/1 Spreads` / `1/1 Totals`
+**Updated:** `Mon, Nov 23, 2026 • 01:38 PM CST` • **Lines:** `1/1 Spreads` / `1/1 Totals`
 > `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `🔹` Slight Lean • `🏟️` Dome • `💨` Wind
+
+## 🚨 Tonight's Primetime Game (Monday)
+- `Mon 7:15p` **CIN @ WAS** (`CIN 28.5 - 19.5 WAS`) | 💎 **CIN** (78%) | 👉 **CIN -6.0** (+2.9) | 🔥 **UNDER 54.5** (59.6%)
 
 ## 📐 Category 1: All Spread Picks (Strongest First)
 - 👉 **CIN -6.0** (+2.9 edge) • *CIN @ WAS* (`Mon 7:15p`)
@@ -77,7 +80,7 @@
 ---
 
 ### ⚡ Live 2026 Power Index *(Full 1–32 in `reports/power_rankings.md`)*
-- **Top 5:** **#1 LA** (+0.380) • **#2 SF** (+0.324) • **#3 CIN** (+0.313) • **#4 KC** (+0.307) • **#5 BUF** (+0.304)
+- **Top 5:** **#1 SF** (+0.383) • **#2 LA** (+0.380) • **#3 CIN** (+0.313) • **#4 KC** (+0.307) • **#5 BUF** (+0.304)
 - **Bottom 5:** **#28 LAC** (-0.241) • **#29 ATL** (-0.259) • **#30 IND** (-0.266) • **#31 LV** (-0.299) • **#32 ARI** (-0.336)
 
 ---
