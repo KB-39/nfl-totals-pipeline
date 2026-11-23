@@ -9,6 +9,6 @@
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
 |--------|:------:|
-| **Straight-Up Winner Accuracy** | **60.9%** |
-| **Win Probability Brier Score** | 0.2153 |
-| **Model Margin MAE** | 9.78 pts *(Baseline: 11.01)* |
+| **Straight-Up Winner Accuracy** | **62.1%** |
+| **Win Probability Brier Score** | 0.2163 |
+| **Model Margin MAE** | 9.79 pts *(Baseline: 11.01)* |

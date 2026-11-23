@@ -10,9 +10,9 @@
 | Metric | RMSE |
 |--------|:----:|
 | **Naive Baseline** | 14.2880 |
-| **v2.0 RidgeCV Model** | 13.9214 |
+| **v2.0 RidgeCV Model** | 13.9113 |
 
-**Improvement:** +0.3666 points per game.
+**Improvement:** +0.3767 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Feature Weights
