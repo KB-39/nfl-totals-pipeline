@@ -2,25 +2,25 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.31)* | **8–2** | 80.0% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **4–0** | 100.0% |
+| **All Outright Winners** *(Margin MAE: 7.75)* | **10–3** | 76.9% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **5–1** | 83.3% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
-| 🐶 **Underdog Outright Flips** | 0–0 | — |
-| **All Spread Edges ($\ge 2.0$ pts)** | **2–4** | 33.3% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **1–1** | 50.0% |
+| 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
+| **All Spread Edges ($\ge 2.0$ pts)** | **3–4** | 42.9% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **2–1** | 66.7% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–2** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 12.68)* | **5–4** | 55.6% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 12.24)* | **6–4** | 60.0% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **0–2** | 0.0% |
 | 🔥 **Strong Totals (56%–59%)** | **2–0** | 100.0% |
-| 👉 **Moderate Totals (53%–55%)** | **3–2** | 60.0% |
+| 👉 **Moderate Totals (53%–55%)** | **4–2** | 66.7% |
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Spread Edges | Totals Calls |
 |:----:|:-----:|:----------------:|:------------:|:------------:|
-| Week 11 | 8 | **7–1** (88%) | 1–3 | 4–3 |
+| Week 11 | 11 | **9–2** (82%) | 2–3 | 5–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
 ### 📋 Recently Graded Games (Auto-Scored)
@@ -30,8 +30,11 @@
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
 | Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
 | Wk 11 | IND @ HOU | IND 18.3-24.5 HOU | **IND 3-26 HOU** | ✅ HOU | ❌ 🔥IND +10.0 | ✅ 👉U 44.5 |
+| Wk 11 | JAX @ NYG | JAX 26.8-20.4 NYG | **JAX 18-23 NYG** | ❌ JAX | ⚪ PASS | ⚪ PASS |
+| Wk 11 | LV @ DEN | LV 16.3-28.3 DEN | **LV 24-38 DEN** | ✅ DEN | ⚪ PASS | ✅ 👉O 41.5 |
 | Wk 11 | MIA @ BUF | MIA 14.0-29.3 BUF | **MIA 9-26 BUF** | ✅ BUF | ⚪ PASS | ✅ 👉U 45.5 |
 | Wk 11 | NO @ CHI | NO 16.6-27.3 CHI | **NO 13-21 CHI** | ✅ CHI | ⚪ PASS | ✅ 👉U 47.5 |
+| Wk 11 | NYJ @ LAC | NYJ 24.7-17.5 LAC | **NYJ 27-24 LAC** | ✅ 🐶NYJ | ✅ 💎NYJ +3.0 | ⚪ PASS |
 | Wk 11 | PIT @ PHI | PIT 21.6-19.7 PHI | **PIT 16-19 PHI** | ❌ PIT | ⚪ PASS | ❌ 👉O 37.5 |
 | Wk 11 | TB @ DET | TB 18.8-25.9 DET | **TB 21-31 DET** | ✅ DET | ✅ 🔥DET -3.5 | ❌ 👉U 48.5 |
 | Wk 11 | TEN @ DAL | TEN 19.8-24.9 DAL | **TEN 30-51 DAL** | ✅ DAL | ❌ 👉TEN +7.5 | ❌ 💎U 54.5 |
