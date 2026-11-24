@@ -2,17 +2,17 @@
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (162 games)
+- **Holdout Test Season:** [2026] (163 games)
 - **Algorithm:** RidgeCV (Optimal Learned Alpha = `1000.0`)
 - **Empirical Residual STD:** `13.34` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | RMSE |
 |--------|:----:|
-| **Naive Baseline** | 14.2880 |
-| **v2.0 RidgeCV Model** | 13.9113 |
+| **Naive Baseline** | 14.2458 |
+| **v2.0 RidgeCV Model** | 13.8766 |
 
-**Improvement:** +0.3767 points per game.
+**Improvement:** +0.3692 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Feature Weights
