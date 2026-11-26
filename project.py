@@ -7,13 +7,14 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.0 Ensemble Totals (Empirically Learned Log-Loss Scale)...")
+    print("Generating v3.1 Causal Ensemble Totals (Zero Train/Serve Skew)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
+    wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
 
     if not os.path.exists(model_path) or not os.path.exists(scale_path):
         import model as totals_model
@@ -21,17 +22,26 @@ def generate_projections():
 
     schedules = pd.read_csv(sched_path)
     current_df = pd.read_csv(ratings_path)
-    with open(model_path, 'rb') as f:
-        model = pickle.load(f)
-    with open(scale_path, 'rb') as f:
-        total_scale = float(pickle.load(f))
-    with open(base_path, 'rb') as f:
-        backup_qb_baseline = pickle.load(f)
+    qb_ratings_df = pd.read_csv(qb_ratings_path)
+    with open(model_path, 'rb') as f: model = pickle.load(f)
+    with open(scale_path, 'rb') as f: total_scale = float(pickle.load(f))
+    with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
+    with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
+
+    output_cols = [
+        'game_id', 'season', 'week', 'away_team', 'home_team', 
+        'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps',
+        'total_line', 'projected_fair_total', 'market_diff',
+        'prob_over_market', 'prob_under_market'
+    ]
 
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
-        upcoming_games = schedules.tail(16).copy()
+        print("No unplayed games remaining. Saving empty projections CSV.")
+        pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
+        return
 
+    # Environment & Rest (Exact Train/Serve Imputation Parity)
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -40,7 +50,7 @@ def generate_projections():
     if 'wind' in upcoming_games.columns:
         upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
         upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(5.0)
+        upcoming_games['wind'] = upcoming_games['wind'].fillna(train_wind_med)
     else:
         upcoming_games['wind'] = 0.0
 
@@ -50,49 +60,38 @@ def generate_projections():
         else:
             upcoming_games[col] = 7.0
 
-    # Live Auto-Synced QB Lookup
+    # Live Auto-Synced QB Lookup using Exact Training QB EWMA Table
     live_starters = get_live_starters(schedules)
-    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
-    game_info = schedules[['game_id', 'season', 'week']].copy()
-
-    qb_stats = pd.read_csv(qb_path)
-    qb_stats = pd.merge(qb_stats[qb_stats['game_id'].isin(completed_ids)], game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
-    if 'qb_key' not in qb_stats.columns:
-        qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
-
-    qb_career_snaps = qb_stats.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
-    qb_ewm_epa = {
-        qk: qd.sort_values(by=['season', 'week'])['starter_epa'].ewm(span=10, min_periods=1).mean().iloc[-1]
-        for qk, qd in qb_stats.groupby('qb_key')
-    }
+    qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
+    qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
     current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels = [], []
+    qb_ratings, qb_labels, qb_snaps = [], [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
-        if qb_career_snaps.get(qkey, 0) < 30 or qkey not in qb_ewm_epa:
-            qb_ratings.append(backup_qb_baseline)
-            qb_labels.append(f"{disp_name} (DEBUT)")
-        else:
-            qb_ratings.append(qb_ewm_epa[qkey])
-            qb_labels.append(disp_name)
+        snaps = int(qb_snaps_map.get(qkey, 0))
+        epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        qb_ratings.append(epa)
+        qb_snaps.append(snaps)
+        qb_labels.append(f"{disp_name} (DEBUT)" if snaps < 30 else disp_name)
 
     current_df['rolling_qb_epa'] = qb_ratings
     current_df['qb_display'] = qb_labels
+    current_df['qb_snaps'] = qb_snaps
 
     rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
-    default_features = [f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols] + ['is_dome', 'wind', 'home_rest', 'away_rest']
-    model_features = list(getattr(model, 'feature_names_in_', default_features))
+    model_features = list(model.feature_names_in_)
+    assert list(proj_data[model_features].columns) == model_features, "Schema order mismatch!"
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
     if 'total_line' in proj_data.columns:
@@ -111,16 +110,10 @@ def generate_projections():
         proj_data['prob_over_market'] = np.nan
         proj_data['prob_under_market'] = np.nan
 
-    output_cols = [
-        'game_id', 'season', 'week', 'away_team', 'home_team', 
-        'away_qb_display', 'home_qb_display',
-        'total_line', 'projected_fair_total', 'market_diff',
-        'prob_over_market', 'prob_under_market'
-    ]
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.0 Ensemble Totals saved to {out_path} (scale={total_scale:.2f})")
+    print(f"Success! v3.1 Totals saved to {out_path} (scale={total_scale:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
