@@ -1,6 +1,6 @@
 # 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week 12
 
-**Updated:** `Thu, Nov 26, 2026 • 01:31 PM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
+**Updated:** `Thu, Nov 26, 2026 • 01:51 PM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
 > `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line
 
 ### 🚨 Sharp Market Move Alerts (Major Line Swings)
@@ -9,7 +9,7 @@
 - 🚨 **DEN @ PIT:** Total swung `4.0 pts` (40.5 -> 36.5)
 - 🚨 **BAL @ HOU:** Total swung `3.0 pts` (44.5 -> 47.5)
 - 🚨 **NO @ CIN:** Total swung `3.0 pts` (52.5 -> 49.5)
-- 🚨 **NE @ LAC:** Spread swung `5.0 pts` (currently `LAC +1.5`)
+- 🚨 **NE @ LAC:** Spread swung `6.0 pts` (currently `LAC +2.5`)
 - 🚨 **NE @ LAC:** Total swung `4.0 pts` (39.5 -> 35.5)
 - 🚨 **SEA @ SF:** Total swung `3.0 pts` (46.5 -> 43.5)
 
@@ -30,8 +30,8 @@
 - 🔥 **ATL +7.0** (+4.4 edge) • *ATL @ MIN* (`Sun 12:00p`)
 - 🔥 **IND +6.0** (+4.4 edge) *(was +6.5)* • *NYG @ IND* (`Sun 12:00p`)
 - 👉 **HOU -6.5** (+3.2 edge) • *BAL @ HOU* (`Sun 12:00p`)
+- 👉 **LAC +2.5** (+3.0 edge) *(was -3.5)* • *NE @ LAC* (`Sun 3:05p`)
 - 👉 **TB -3.0** (+2.6 edge) *(was -2.5)* • *CAR @ TB* (`Mon 7:15p`)
-- 👉 **LAC +1.5** (+2.0 edge) *(was -3.5)* • *NE @ LAC* (`Sun 3:05p`)
 
 ## 🔢 Category 2: Actionable Over / Under Totals
 - 💎 **CHI @ DET UNDER 56.5** (60.7% | Proj: 49.3) 🏟️ *(was 55.5 📈)* • `Thu 12:00p`
@@ -67,7 +67,7 @@
 | `Sun 12:00p` NYG (J.McCarthy) @ IND (A.Richardson) 🌤️ | NYG 22.2 - 20.6 IND | 👉 **NYG** (55%) | 🔥 **IND +6.0** (+4.4) *(was +6.5)* | ⚪ PASS (41.5 | Proj: 42.8) *(was 43.5 📉)* |
 | `Sun 12:00p` NYJ (G.Smith) @ MIA (K.McCord) 🌤️ | NYJ 23.3 - 16.8 MIA | 💎 **NYJ** (71%) | ⚪ PASS (MIA +4.5) | ⚪ PASS (39.5 | Proj: 40.1) *(was 41.5 📉)* |
 | `Sun 12:00p` TEN (C.Ward) @ JAX (T.Lawrence) 🌤️ | TEN 19.4 - 28.2 JAX | 💎 **JAX** (77%) | 💎 **TEN +14.5** (+5.7) | ⚪ PASS (49.5 | Proj: 47.6) *(was 47.5 📈)* |
-| `Sun 3:05p` NE (T.DeVito ⚠️) @ LAC (J.Herbert) 🏟️ 🚨 | NE 20.1 - 20.6 LAC | 🐶 **LAC** (52%) | 👉 **LAC +1.5** (+2.0) *(was -3.5)* | 🔥 **OVER 35.5** (57.8%) *(was 39.5 📉)* |
+| `Sun 3:05p` NE (T.DeVito ⚠️) @ LAC (J.Herbert) 🏟️ 🚨 | NE 20.1 - 20.6 LAC | 🐶 **LAC** (52%) | 👉 **LAC +2.5** (+3.0) *(was -3.5)* | 🔥 **OVER 35.5** (57.8%) *(was 39.5 📉)* |
 | `Sun 3:25p` SEA (S.Darnold) @ SF (B.Purdy) 🌤️ 🚨 | SEA 20.0 - 27.7 SF | 💎 **SF** (74%) | 🔥 **SF -3.0** (+4.7) *(was -1.5)* | 🔥 **OVER 43.5** (56.2%) *(was 46.5 📉)* |
 | `Sun 3:25p` WAS (J.Daniels) @ ARI (C.Beck (DEBUT) ⚠️) 🌤️ | WAS 23.9 - 18.0 ARI | 👑 **WAS** (69%) | ⚪ PASS (ARI +6.5) | ⚪ PASS (41.5 | Proj: 41.9) *(was 42.5 📉)* |
 | `Sun 7:20p` LV (F.Mendoza) @ CLE (D.Watson) 🌤️ | LV 17.3 - 22.4 CLE | 👑 **CLE** (67%) | ⚪ PASS (CLE -4.5) | ⚪ PASS (40.5 | Proj: 39.7) |
