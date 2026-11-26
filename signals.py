@@ -6,7 +6,7 @@ import config
 from live_rosters import get_live_starters
 
 def format_spread_team(team, home, spread_line):
-    """Canonical nflfastR spread_line (>0 = home favored) to team-relative display."""
+    """Canonical nflfastR spread_line (>0 = home favored) to clean team-relative display."""
     if pd.isna(spread_line):
         return "No Line"
     if spread_line == 0:
@@ -53,8 +53,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.1 Hardened Master Dashboard...")
-    # Remove stale legacy v1.0 report files if present
+    print("Generating v3.2 Master Dashboard...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp):
@@ -122,12 +121,16 @@ def generate_master_signals():
     today_weekday = cst_now.strftime("%A").lower()
 
     primetime_spotlight = []
-    spread_picks, total_picks, heavy_favs, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
+    spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
         away_qb = row.get('away_qb_display', live_starters.get(away, ''))
         home_qb = row.get('home_qb_display', live_starters.get(home, ''))
+
+        # Standardize Low Snaps label
+        away_qb_clean = str(away_qb).replace("(DEBUT)", "(Low Snaps)")
+        home_qb_clean = str(home_qb).replace("(DEBUT)", "(Low Snaps)")
 
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
@@ -157,13 +160,13 @@ def generate_master_signals():
             dog_flips.append((win_prob, f"- 🐶 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
         elif win_prob >= 0.70:
             winner = f"💎 **{proj_win}** ({win_prob * 100:.0f}%)"
-            heavy_favs.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
+            high_conviction_winners.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
         elif win_prob >= 0.62:
             winner = f"👑 **{proj_win}** ({win_prob * 100:.0f}%)"
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. CANONICAL SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE
+        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVES
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -184,10 +187,10 @@ def generate_master_signals():
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb if pick_team == away else home_qb
+                dog_qb = away_qb_clean if pick_team == away else home_qb_clean
                 stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
                 snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
-                if "(DEBUT)" in str(dog_qb) or snaps < 150:
+                if "(Low Snaps)" in str(dog_qb) or "(DEBUT)" in str(dog_qb) or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
                     blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
@@ -202,7 +205,7 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + SHARP MOVE
+        # 3. TOTAL DECISION
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -229,7 +232,7 @@ def generate_master_signals():
             total_call = "No Line"
 
         sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+        matchup = f"{time_tag}{away} ({away_qb_clean}{away_flag}) @ {home} ({home_qb_clean}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
 
         if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
@@ -238,10 +241,10 @@ def generate_master_signals():
 
     spread_picks.sort(key=lambda x: x[0], reverse=True)
     total_picks.sort(key=lambda x: x[0], reverse=True)
-    heavy_favs.sort(key=lambda x: x[0], reverse=True)
+    high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.1 Hardened) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v3.2 Hardened) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
     dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
 
@@ -261,10 +264,10 @@ def generate_master_signals():
     dashboard += "## 🔢 Category 2: Actionable Over / Under Totals\n"
     dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges active this week.*\n\n"
 
-    dashboard += "## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips\n"
+    dashboard += "## 🏆 Category 3: High-Conviction Outright Winners (70%+) & 🐶 Underdog Flips\n"
     if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
-    if heavy_favs: dashboard += "\n".join([x[1] for x in heavy_favs]) + "\n"
-    if not dog_flips and not heavy_favs: dashboard += "*No 70%+ favorites or underdog flips active.*\n"
+    if high_conviction_winners: dashboard += "\n".join([x[1] for x in high_conviction_winners]) + "\n"
+    if not dog_flips and not high_conviction_winners: dashboard += "*No 70%+ winners or underdog flips active.*\n"
     dashboard += "\n"
 
     dashboard += f"## 📊 Category 4: Week {current_week} Chronological Slate\n\n"
@@ -291,13 +294,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.1 Hardened Syndicate Architecture\n"
-        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Learned Blend Weights & Log-Loss Calibration • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
+        "### ⚙️ v3.2 Hardened Syndicate Architecture\n"
+        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Opponent-Adjusted EPA • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.1 Hardened README.md updated successfully!")
+    print("v3.2 Hardened README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
