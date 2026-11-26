@@ -12,9 +12,14 @@ on:
     - cron: '30 23 * * 1,4'
   workflow_dispatch:
 
+concurrency:
+  group: nfl-pipeline
+  cancel-in-progress: false
+
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write 
 
@@ -53,20 +58,28 @@ jobs:
         python forward_log.py
         python signals.py
 
+    - name: CI Validation Gate (Leakage, NaN & Sign Checks)
+      run: python validate_outputs.py
+
     - name: Bundle Codebase for Audit
       run: |
+        mkdir -p reports
         python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt'] + glob.glob('reports/*.md')); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
 
     - name: Commit and Push Reports & Front-Page README
       run: |
+        mkdir -p data models reports logs
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Updated Dashboard, Scorecard & Code Bundle" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Validated v3.0 Dashboard & Code Bundle" || echo "No changes to commit"
+        git pull --rebase || true
         git push
 
     - name: Publish Dashboard to Actions Summary
-      run: cat README.md >> $GITHUB_STEP_SUMMARY
+      if: always()
+      run: |
+        if [ -f README.md ]; then cat README.md >> $GITHUB_STEP_SUMMARY; fi
 
 
 ==================== FILE: config.py ====================
@@ -788,16 +801,18 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from sklearn.linear_model import Ridge, RidgeCV, LogisticRegression
+from scipy.stats import norm
+from scipy.optimize import minimize_scalar
+from sklearn.linear_model import Ridge, RidgeCV
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import cross_val_predict
-from sklearn.metrics import mean_squared_error
+from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.metrics import mean_squared_error, log_loss
 import config
 
 def train_and_evaluate():
-    print("Training v3.0 Ensemble Totals Model (RidgeCV + Gradient Boosted Trees)...")
+    print("Training v3.0 Ensemble Totals Model (Season-Blocked CV + Optimal Log-Loss Scale)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -813,6 +828,7 @@ def train_and_evaluate():
     
     X_train, y_train = train_df[feature_cols], train_df[config.TARGET_COL]
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
+    groups = train_df['season'].values
     
     ridge_pipe = Pipeline([
         ('scaler', StandardScaler()),
@@ -826,28 +842,33 @@ def train_and_evaluate():
     ensemble.fit(X_train, y_train)
 
     best_alpha = float(ensemble.named_estimators_['ridge'].named_steps['ridge'].alpha_)
-    print(f" -> Ensemble fitted (RidgeCV alpha={best_alpha} + GBT depth=3)")
 
-    # Out-of-Fold CV Predictions for Empirical Residual STD
-    ridge_oof_base = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
-    oof_ens = VotingRegressor([('ridge', ridge_oof_base), ('gbt', gbt)], weights=[0.6, 0.4])
-    oof_preds = cross_val_predict(oof_ens, X_train, y_train, cv=5)
-    total_std = float(np.std(y_train - oof_preds))
+    # Season-Blocked Leave-One-Season-Out Out-of-Fold CV
+    gkf = GroupKFold(n_splits=len(train_df['season'].unique()))
+    ridge_oof = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    oof_ens = VotingRegressor([('ridge', ridge_oof), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_preds = cross_val_predict(oof_ens, X_train, y_train, cv=gkf, groups=groups)
+    total_std = float(np.std(y_train - oof_preds, ddof=1))
 
+    # Empirically learn positive probability scale via OOF Log-Loss minimization (Zero Guessed Multipliers)
     cal_mask = train_df['total_line'].notnull() & (y_train != train_df['total_line'])
-    X_cal = (oof_preds[cal_mask] - train_df.loc[cal_mask, 'total_line']).values.reshape(-1, 1)
-    y_cal = (y_train[cal_mask] > train_df.loc[cal_mask, 'total_line']).astype(int)
-    total_calibrator = LogisticRegression(fit_intercept=False)
-    total_calibrator.fit(X_cal, y_cal)
+    diffs_cal = (oof_preds[cal_mask] - train_df.loc[cal_mask, 'total_line']).values
+    y_cal = (y_train[cal_mask] > train_df.loc[cal_mask, 'total_line']).astype(int).values
+
+    res = minimize_scalar(
+        lambda s: log_loss(y_cal, np.clip(norm.cdf(diffs_cal / s), 1e-6, 1.0 - 1e-6)),
+        bounds=(10.0, 120.0), method='bounded'
+    )
+    opt_total_scale = float(res.x)
+    print(f" -> Learned OOF Residual STD={total_std:.2f} | Optimal Log-Loss Calibration Scale={opt_total_scale:.2f}")
 
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
         pickle.dump(ensemble, f)
-    with open(os.path.join(config.MODEL_DIR, 'total_calibrator.pkl'), 'wb') as f:
-        pickle.dump(total_calibrator, f)
     with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f:
         pickle.dump(total_std, f)
+    with open(os.path.join(config.MODEL_DIR, 'total_scale.pkl'), 'wb') as f:
+        pickle.dump(opt_total_scale, f)
 
-    # Evaluate Ridge-only vs v3.0 Ensemble on 2026 Holdout
     test_ens = ensemble.predict(X_test)
     test_ridge = ensemble.named_estimators_['ridge'].predict(X_test)
     baseline_pred = np.full(len(y_test), y_train.mean())
@@ -864,7 +885,7 @@ def train_and_evaluate():
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Residual STD:** `{total_std:.2f}` points
+- **Season-Blocked OOF Residual STD:** `{total_std:.2f}` | **Learned Calibration Scale:** `{opt_total_scale:.2f}`
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
@@ -973,15 +994,15 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.0 Ensemble Totals (Live Synced QBs + Opponent-Adjusted EPA)...")
+    print("Generating v3.0 Ensemble Totals (Empirically Learned Log-Loss Scale)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
+    scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(std_path):
+    if not os.path.exists(model_path) or not os.path.exists(scale_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -989,8 +1010,8 @@ def generate_projections():
     current_df = pd.read_csv(ratings_path)
     with open(model_path, 'rb') as f:
         model = pickle.load(f)
-    with open(std_path, 'rb') as f:
-        total_std = float(pickle.load(f))
+    with open(scale_path, 'rb') as f:
+        total_scale = float(pickle.load(f))
     with open(base_path, 'rb') as f:
         backup_qb_baseline = pickle.load(f)
 
@@ -998,7 +1019,6 @@ def generate_projections():
     if len(upcoming_games) == 0:
         upcoming_games = schedules.tail(16).copy()
 
-    # Environment & Rest
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -1069,7 +1089,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / (2.0 * total_std))
+            p_over = norm.cdf(diffs / total_scale)
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -1087,7 +1107,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.0 Ensemble Totals saved to {out_path}")
+    print(f"Success! v3.0 Ensemble Totals saved to {out_path} (scale={total_scale:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1287,7 +1307,7 @@ Comparing the Model's purely mathematical projections against the Market Consens
 ==================== FILE: reports/master_signals.md ====================
 # 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week 12
 
-**Updated:** `Thu, Nov 26, 2026 • 01:51 PM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
+**Updated:** `Thu, Nov 26, 2026 • 02:09 PM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
 > `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line
 
 ### 🚨 Sharp Market Move Alerts (Major Line Swings)
@@ -1305,8 +1325,8 @@ Comparing the Model's purely mathematical projections against the Market Consens
 - **ARI:** Live roster has `C.Beck`, schedule lists `Gardner Minshew`
 
 ## 🚨 Featured Games Today (Thursday)
-- `Thu 12:00p` **CHI @ DET** (`CHI 21.2 - 28.1 DET`) | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | 💎 **UNDER 56.5** (60.7%) *(was 55.5 📈)*
-- `Thu 3:30p` **PHI @ DAL** (`PHI 17.4 - 27.4 DAL`) | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | 🔥 **UNDER 49.5** (57.1%) *(was 47.5 📈)*
+- `Thu 12:00p` **CHI @ DET** (`CHI 21.2 - 28.1 DET`) | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | ⚪ PASS (56.5 | Proj: 49.3) *(was 55.5 📈)*
+- `Thu 3:30p` **PHI @ DAL** (`PHI 17.4 - 27.4 DAL`) | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | ⚪ PASS (49.5 | Proj: 44.8) *(was 47.5 📈)*
 - `Thu 7:20p` **KC @ BUF** (`KC 21.8 - 24.7 BUF`) | 👉 **BUF** (60%) | ⚪ PASS (BUF -3.0) | ⚪ PASS (45.5 | Proj: 46.6) *(was 51.5 📉)*
 
 ## 📐 Category 1: Actionable Spread Edges
@@ -1321,13 +1341,7 @@ Comparing the Model's purely mathematical projections against the Market Consens
 - 👉 **TB -3.0** (+2.6 edge) *(was -2.5)* • *CAR @ TB* (`Mon 7:15p`)
 
 ## 🔢 Category 2: Actionable Over / Under Totals
-- 💎 **CHI @ DET UNDER 56.5** (60.7% | Proj: 49.3) 🏟️ *(was 55.5 📈)* • `Thu 12:00p`
-- 🔥 **DEN @ PIT OVER 36.5** (59.7% | Proj: 43.1) 🌤️ *(was 40.5 📉)* • `Fri 2:00p`
-- 🔥 **NE @ LAC OVER 35.5** (57.8% | Proj: 40.7) 🏟️ *(was 39.5 📉)* • `Sun 3:05p`
-- 🔥 **PHI @ DAL UNDER 49.5** (57.1% | Proj: 44.8) 🌤️ *(was 47.5 📈)* • `Thu 3:30p`
-- 🔥 **SEA @ SF OVER 43.5** (56.2% | Proj: 47.7) 🌤️ *(was 46.5 📉)* • `Sun 3:25p`
-- 👉 **NO @ CIN UNDER 49.5** (55.6% | Proj: 45.7) 🌤️ *(was 52.5 📉)* • `Sun 12:00p`
-- 👉 **CAR @ TB UNDER 43.5** (53.6% | Proj: 41.1) 🌤️ *(was 42.5 📈)* • `Mon 7:15p`
+*No actionable totals edges active this week.*
 
 ## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips
 - 🐶 **DET** over CHI (72%) • `Thu 12:00p`
@@ -1344,21 +1358,21 @@ Comparing the Model's purely mathematical projections against the Market Consens
 
 | Kickoff, Matchup & Weather | Projected Score | Winner | Spread | Total |
 |----------------------------|:---------------:|:------:|:------:|:-----:|
-| `Thu 12:00p` CHI (C.Williams) @ DET (J.Goff) 🏟️ | CHI 21.2 - 28.1 DET | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | 💎 **UNDER 56.5** (60.7%) *(was 55.5 📈)* |
-| `Thu 3:30p` PHI (J.Milton) @ DAL (D.Prescott) 🌤️ | PHI 17.4 - 27.4 DAL | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | 🔥 **UNDER 49.5** (57.1%) *(was 47.5 📈)* |
+| `Thu 12:00p` CHI (C.Williams) @ DET (J.Goff) 🏟️ | CHI 21.2 - 28.1 DET | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | ⚪ PASS (56.5 | Proj: 49.3) *(was 55.5 📈)* |
+| `Thu 3:30p` PHI (J.Milton) @ DAL (D.Prescott) 🌤️ | PHI 17.4 - 27.4 DAL | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | ⚪ PASS (49.5 | Proj: 44.8) *(was 47.5 📈)* |
 | `Thu 7:20p` KC (P.Mahomes) @ BUF (J.Allen) 🌤️ 🚨 | KC 21.8 - 24.7 BUF | 👉 **BUF** (60%) | ⚪ PASS (BUF -3.0) | ⚪ PASS (45.5 | Proj: 46.6) *(was 51.5 📉)* |
-| `Fri 2:00p` DEN (B.Nix) @ PIT (M.Rudolph) 🌤️ 🚨 | DEN 20.0 - 23.0 PIT | 🐶 **PIT** (60%) | 💎 **PIT +4.5** (+7.5) *(was +1.5)* | 🔥 **OVER 36.5** (59.7%) *(was 40.5 📉)* |
+| `Fri 2:00p` DEN (B.Nix) @ PIT (M.Rudolph) 🌤️ 🚨 | DEN 20.0 - 23.0 PIT | 🐶 **PIT** (60%) | 💎 **PIT +4.5** (+7.5) *(was +1.5)* | ⚪ PASS (36.5 | Proj: 43.1) *(was 40.5 📉)* |
 | `Sun 12:00p` ATL (M.Penix) @ MIN (K.Cousins) 🏟️ | ATL 19.8 - 22.4 MIN | 👉 **MIN** (59%) | 🔥 **ATL +7.0** (+4.4) | ⚪ PASS (41.5 | Proj: 42.2) *(was 42.5 📉)* |
 | `Sun 12:00p` BAL (J.Brissett) @ HOU (C.Stroud) 🌤️ 🚨 | BAL 18.0 - 27.7 HOU | 💎 **HOU** (79%) | 👉 **HOU -6.5** (+3.2) | ⚪ PASS (47.5 | Proj: 45.6) *(was 44.5 📈)* |
-| `Sun 12:00p` NO (T.Shough) @ CIN (J.Burrow) 🌤️ 🚨 | NO 17.3 - 28.5 CIN | 💎 **CIN** (82%) | ⚪ PASS (CIN -10.0) | 👉 **UNDER 49.5** (55.6%) *(was 52.5 📉)* |
+| `Sun 12:00p` NO (T.Shough) @ CIN (J.Burrow) 🌤️ 🚨 | NO 17.3 - 28.5 CIN | 💎 **CIN** (82%) | ⚪ PASS (CIN -10.0) | ⚪ PASS (49.5 | Proj: 45.7) *(was 52.5 📉)* |
 | `Sun 12:00p` NYG (J.McCarthy) @ IND (A.Richardson) 🌤️ | NYG 22.2 - 20.6 IND | 👉 **NYG** (55%) | 🔥 **IND +6.0** (+4.4) *(was +6.5)* | ⚪ PASS (41.5 | Proj: 42.8) *(was 43.5 📉)* |
 | `Sun 12:00p` NYJ (G.Smith) @ MIA (K.McCord) 🌤️ | NYJ 23.3 - 16.8 MIA | 💎 **NYJ** (71%) | ⚪ PASS (MIA +4.5) | ⚪ PASS (39.5 | Proj: 40.1) *(was 41.5 📉)* |
 | `Sun 12:00p` TEN (C.Ward) @ JAX (T.Lawrence) 🌤️ | TEN 19.4 - 28.2 JAX | 💎 **JAX** (77%) | 💎 **TEN +14.5** (+5.7) | ⚪ PASS (49.5 | Proj: 47.6) *(was 47.5 📈)* |
-| `Sun 3:05p` NE (T.DeVito ⚠️) @ LAC (J.Herbert) 🏟️ 🚨 | NE 20.1 - 20.6 LAC | 🐶 **LAC** (52%) | 👉 **LAC +2.5** (+3.0) *(was -3.5)* | 🔥 **OVER 35.5** (57.8%) *(was 39.5 📉)* |
-| `Sun 3:25p` SEA (S.Darnold) @ SF (B.Purdy) 🌤️ 🚨 | SEA 20.0 - 27.7 SF | 💎 **SF** (74%) | 🔥 **SF -3.0** (+4.7) *(was -1.5)* | 🔥 **OVER 43.5** (56.2%) *(was 46.5 📉)* |
+| `Sun 3:05p` NE (T.DeVito ⚠️) @ LAC (J.Herbert) 🏟️ 🚨 | NE 20.1 - 20.6 LAC | 🐶 **LAC** (52%) | 👉 **LAC +2.5** (+3.0) *(was -3.5)* | ⚪ PASS (35.5 | Proj: 40.7) *(was 39.5 📉)* |
+| `Sun 3:25p` SEA (S.Darnold) @ SF (B.Purdy) 🌤️ 🚨 | SEA 20.0 - 27.7 SF | 💎 **SF** (74%) | 🔥 **SF -3.0** (+4.7) *(was -1.5)* | ⚪ PASS (43.5 | Proj: 47.7) *(was 46.5 📉)* |
 | `Sun 3:25p` WAS (J.Daniels) @ ARI (C.Beck (DEBUT) ⚠️) 🌤️ | WAS 23.9 - 18.0 ARI | 👑 **WAS** (69%) | ⚪ PASS (ARI +6.5) | ⚪ PASS (41.5 | Proj: 41.9) *(was 42.5 📉)* |
 | `Sun 7:20p` LV (F.Mendoza) @ CLE (D.Watson) 🌤️ | LV 17.3 - 22.4 CLE | 👑 **CLE** (67%) | ⚪ PASS (CLE -4.5) | ⚪ PASS (40.5 | Proj: 39.7) |
-| `Mon 7:15p` CAR (B.Young) @ TB (B.Mayfield) 🌤️ | CAR 17.8 - 23.3 TB | 👑 **TB** (68%) | 👉 **TB -3.0** (+2.6) *(was -2.5)* | 👉 **UNDER 43.5** (53.6%) *(was 42.5 📈)* |
+| `Mon 7:15p` CAR (B.Young) @ TB (B.Mayfield) 🌤️ | CAR 17.8 - 23.3 TB | 👑 **TB** (68%) | 👉 **TB -3.0** (+2.6) *(was -2.5)* | ⚪ PASS (43.5 | Proj: 41.1) *(was 42.5 📈)* |
 
 
 ==================== FILE: reports/model_evaluation.md ====================
@@ -1368,7 +1382,7 @@ Comparing the Model's purely mathematical projections against the Market Consens
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
 - **Algorithm:** 60% RidgeCV (`alpha=1000.0`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Residual STD:** `13.32` points
+- **Season-Blocked OOF Residual STD:** `13.31` | **Learned Calibration Scale:** `120.00`
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
@@ -1457,7 +1471,7 @@ Comparing the Model's purely mathematical projections against the Market Consens
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
 - **Algorithm:** 60% RidgeCV (`alpha=250.0`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Margin Residual STD:** `12.80` points
+- **Season-Blocked OOF Margin Residual STD:** `12.84` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
@@ -1917,12 +1931,12 @@ from sklearn.linear_model import Ridge, RidgeCV, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import cross_val_predict
+from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_loss
 import config
 
 def train_spread_models():
-    print("Training v3.0 Ensemble Direct Margin Model (RidgeCV + GBT + Unbiased Win Prob)...")
+    print("Training v3.0 Ensemble Direct Margin Model (Season-Blocked CV)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -1939,6 +1953,7 @@ def train_spread_models():
 
     X_train, y_train = train_df[feature_cols], train_df['actual_margin']
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
+    groups = train_df['season'].values
 
     ridge_pipe = Pipeline([
         ('scaler', StandardScaler()),
@@ -1952,14 +1967,13 @@ def train_spread_models():
     margin_ens.fit(X_train, y_train)
 
     best_alpha = float(margin_ens.named_estimators_['ridge'].named_steps['ridge'].alpha_)
-    print(f" -> Margin Ensemble fitted (RidgeCV alpha={best_alpha} + GBT depth=3)")
 
-    ridge_oof_base = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
-    oof_ens = VotingRegressor([('ridge', ridge_oof_base), ('gbt', gbt)], weights=[0.6, 0.4])
-    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=5)
-    margin_std = float(np.std(y_train - oof_margin))
+    gkf = GroupKFold(n_splits=len(train_df['season'].unique()))
+    ridge_oof = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    oof_ens = VotingRegressor([('ridge', ridge_oof), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=gkf, groups=groups)
+    margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
-    # fit_intercept=False fixes the 49% winner bug (proj_margin >= 0 always yields >= 50% win prob)
     win_mask = y_train != 0
     win_cal = LogisticRegression(fit_intercept=False)
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
@@ -1996,7 +2010,7 @@ def train_spread_models():
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
+- **Season-Blocked OOF Margin Residual STD:** `{margin_std:.2f}` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
@@ -2151,4 +2165,63 @@ def generate_spread_projections():
 
 if __name__ == "__main__":
     generate_spread_projections()
+
+
+==================== FILE: validate_outputs.py ====================
+import os
+import pickle
+import numpy as np
+import pandas as pd
+import config
+
+def run_validation_gate():
+    print("Running CI Pre-Commit Validation Gate...")
+
+    # 1. Temporal Split Assertion (Hard Leakage Guard)
+    assert max(config.TRAIN_YEARS) < min(config.TEST_YEARS), "CRITICAL: Train/Test season overlap!"
+
+    df = pd.read_csv(os.path.join(config.DATA_DIR, 'modeling_features.csv'))
+    train_seasons = set(df[df['season'].isin(config.TRAIN_YEARS)]['season'].unique())
+    test_seasons = set(df[df['season'].isin(config.TEST_YEARS)]['season'].unique())
+    assert train_seasons.isdisjoint(test_seasons), "CRITICAL: Season leakage between train and test!"
+
+    # 2. Load Models & Projections
+    with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'rb') as f:
+        tot_model = pickle.load(f)
+    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'rb') as f:
+        sp_model = pickle.load(f)
+
+    tot_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'))
+    sp_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'))
+
+    assert len(tot_proj) > 0 and len(sp_proj) > 0, "CRITICAL: Empty projection outputs!"
+    assert tot_proj['projected_fair_total'].notna().all(), "CRITICAL: NaN found in Fair Totals!"
+    assert sp_proj['proj_margin'].notna().all(), "CRITICAL: NaN found in Projected Margins!"
+    assert sp_proj['proj_home_score'].notna().all() and sp_proj['proj_away_score'].notna().all(), "CRITICAL: NaN in Team Scores!"
+
+    # 3. Verify Model Feature Schemas Exist
+    assert hasattr(tot_model, 'feature_names_in_') and len(tot_model.feature_names_in_) >= 20, "Totals schema mismatch!"
+    assert hasattr(sp_model, 'feature_names_in_') and len(sp_model.feature_names_in_) >= 20, "Margin schema mismatch!"
+
+    # 4. Verify Score Decomposition & Sign Consistency
+    score_sum = sp_proj['proj_home_score'] + sp_proj['proj_away_score']
+    score_diff = sp_proj['proj_home_score'] - sp_proj['proj_away_score']
+    assert np.allclose(score_sum, sp_proj['projected_fair_total'], atol=0.05), "CRITICAL: Score sum != Fair Total!"
+    assert np.allclose(score_diff, sp_proj['proj_margin'], atol=0.05), "CRITICAL: Score diff != Proj Margin!"
+
+    # 5. Verify Monotonic Probabilities (Zero Inverted Sign Bugs)
+    valid_tot = tot_proj[tot_proj['total_line'].notnull()]
+    if len(valid_tot) > 0:
+        over_pos = valid_tot[valid_tot['market_diff'] > 0.05]['prob_over_market'] > 0.50
+        under_neg = valid_tot[valid_tot['market_diff'] < -0.05]['prob_under_market'] > 0.50
+        assert over_pos.all() and under_neg.all(), "CRITICAL: Inverted Total probability sign detected!"
+
+    pos_margin = sp_proj[sp_proj['proj_margin'] > 0.05]['home_win_prob'] >= 0.50
+    neg_margin = sp_proj[sp_proj['proj_margin'] < -0.05]['away_win_prob'] >= 0.50
+    assert pos_margin.all() and neg_margin.all(), "CRITICAL: Inverted Winner probability detected!"
+
+    print(f"VALIDATION PASSED: {len(sp_proj)} games verified clean (Zero leakage, Zero NaNs, Exact signs).")
+
+if __name__ == "__main__":
+    run_validation_gate()
 

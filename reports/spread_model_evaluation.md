@@ -4,7 +4,7 @@
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
 - **Algorithm:** 60% RidgeCV (`alpha=250.0`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Margin Residual STD:** `12.80` points
+- **Season-Blocked OOF Margin Residual STD:** `12.84` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
