@@ -2,136 +2,101 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
+from sklearn.linear_model import Ridge, RidgeCV, LogisticRegression
+from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+from sklearn.model_selection import cross_val_predict
+from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_loss
 import config
-from live_rosters import get_live_starters
 
-def generate_spread_projections():
-    print("Generating v3.0 Ensemble Direct Margin Spreads & Scores...")
-    sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
-    totals_proj_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
+def train_spread_models():
+    print("Training v3.0 Ensemble Direct Margin Model (RidgeCV + GBT + Unbiased Win Prob)...")
+    data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
+    df = pd.read_csv(data_path)
+    df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
+    df['actual_margin'] = df['home_score'] - df['away_score']
+
+    feature_cols = [
+        col for col in df.columns 
+        if col.startswith('home_rolling_') or col.startswith('away_rolling_')
+    ] + ['is_dome', 'wind', 'rest_diff']
+    feature_cols = [c for c in feature_cols if c in df.columns]
+
+    train_df = df[df['season'].isin(config.TRAIN_YEARS)].copy()
+    test_df = df[df['season'].isin(config.TEST_YEARS)].copy()
+
+    X_train, y_train = train_df[feature_cols], train_df['actual_margin']
+    X_test, y_test = test_df[feature_cols], test_df['actual_margin']
+
+    ridge_pipe = Pipeline([
+        ('scaler', StandardScaler()),
+        ('ridge', RidgeCV(alphas=[25.0, 50.0, 100.0, 250.0, 500.0, 1000.0], cv=5))
+    ])
+    gbt = HistGradientBoostingRegressor(
+        max_depth=3, learning_rate=0.03, max_iter=150,
+        min_samples_leaf=40, l2_regularization=10.0, random_state=42
+    )
+    margin_ens = VotingRegressor([('ridge', ridge_pipe), ('gbt', gbt)], weights=[0.6, 0.4])
+    margin_ens.fit(X_train, y_train)
+
+    best_alpha = float(margin_ens.named_estimators_['ridge'].named_steps['ridge'].alpha_)
+    print(f" -> Margin Ensemble fitted (RidgeCV alpha={best_alpha} + GBT depth=3)")
+
+    ridge_oof_base = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    oof_ens = VotingRegressor([('ridge', ridge_oof_base), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=5)
+    margin_std = float(np.std(y_train - oof_margin))
+
+    # fit_intercept=False fixes the 49% winner bug (proj_margin >= 0 always yields >= 50% win prob)
+    win_mask = y_train != 0
+    win_cal = LogisticRegression(fit_intercept=False)
+    win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
+
+    sp_mask = train_df['spread_line'].notnull() & (y_train != train_df['spread_line'])
+    X_sp_cal = (oof_margin[sp_mask] - train_df.loc[sp_mask, 'spread_line']).values.reshape(-1, 1)
+    y_sp_cal = (y_train[sp_mask] > train_df.loc[sp_mask, 'spread_line']).astype(int)
+    spread_cal = LogisticRegression(fit_intercept=False)
+    spread_cal.fit(X_sp_cal, y_sp_cal)
+
+    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f:
+        pickle.dump(margin_ens, f)
+    with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f:
+        pickle.dump(win_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl'), 'wb') as f:
+        pickle.dump(spread_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f:
+        pickle.dump(margin_std, f)
+
+    test_margin = margin_ens.predict(X_test)
+    baseline_margin = np.full(len(y_test), y_train.mean())
+    model_mae = mean_absolute_error(y_test, test_margin)
+    base_mae = mean_absolute_error(y_test, baseline_margin)
     
-    margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
-    win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
-    sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
-    base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
+    valid_win = y_test != 0
+    su_acc = accuracy_score((y_test[valid_win] > 0).astype(int), (test_margin[valid_win] > 0).astype(int))
+    win_probs = win_cal.predict_proba(test_margin[valid_win].reshape(-1, 1))[:, 1]
+    win_brier = brier_score_loss((y_test[valid_win] > 0).astype(int), win_probs)
 
-    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
-        import spread_model
-        spread_model.train_spread_models()
+    report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
+    report = f"""# v3.0 Ensemble Direct Margin Model Evaluation
 
-    schedules = pd.read_csv(sched_path)
-    current_df = pd.read_csv(ratings_path)
-    with open(margin_path, 'rb') as f:
-        margin_model = pickle.load(f)
-    with open(win_cal_path, 'rb') as f:
-        win_cal = pickle.load(f)
-    with open(sp_cal_path, 'rb') as f:
-        spread_cal = pickle.load(f)
-    with open(base_path, 'rb') as f:
-        backup_qb_baseline = pickle.load(f)
+## Setup
+- **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
+- **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
+- **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
+- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
 
-    upcoming_games = schedules[schedules['home_score'].isna()].copy()
-    if len(upcoming_games) == 0:
-        upcoming_games = schedules.tail(16).copy()
-
-    if 'roof' in upcoming_games.columns:
-        upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
-    else:
-        upcoming_games['is_dome'] = 0
-
-    if 'wind' in upcoming_games.columns:
-        upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
-        upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(5.0)
-    else:
-        upcoming_games['wind'] = 0.0
-
-    for col in ['home_rest', 'away_rest']:
-        if col in upcoming_games.columns:
-            upcoming_games[col] = pd.to_numeric(upcoming_games[col], errors='coerce').fillna(7.0).clip(3.0, 14.0)
-        else:
-            upcoming_games[col] = 7.0
-    upcoming_games['rest_diff'] = upcoming_games['home_rest'] - upcoming_games['away_rest']
-
-    # Live Auto-Synced QB Lookup
-    live_starters = get_live_starters(schedules)
-    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
-    game_info = schedules[['game_id', 'season', 'week']].copy()
-
-    qb_stats = pd.read_csv(qb_path)
-    qb_stats = pd.merge(qb_stats[qb_stats['game_id'].isin(completed_ids)], game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
-    if 'qb_key' not in qb_stats.columns:
-        qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
-
-    qb_career_snaps = qb_stats.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
-    qb_ewm_epa = {
-        qk: qd.sort_values(by=['season', 'week'])['starter_epa'].ewm(span=10, min_periods=1).mean().iloc[-1]
-        for qk, qd in qb_stats.groupby('qb_key')
-    }
-
-    current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels = [], []
-    for _, row in current_df.iterrows():
-        disp_name = row['starter_qb']
-        qkey = config.normalize_qb(disp_name)
-        if qb_career_snaps.get(qkey, 0) < 30 or qkey not in qb_ewm_epa:
-            qb_ratings.append(backup_qb_baseline)
-            qb_labels.append(f"{disp_name} (DEBUT)")
-        else:
-            qb_ratings.append(qb_ewm_epa[qkey])
-            qb_labels.append(disp_name)
-
-    current_df['rolling_qb_epa'] = qb_ratings
-    current_df['qb_display'] = qb_labels
-    rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
-
-    proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
-
-    proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
-
-    default_features = [f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols] + ['is_dome', 'wind', 'rest_diff']
-    model_features = list(getattr(margin_model, 'feature_names_in_', default_features))
-
-    proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
-
-    if os.path.exists(totals_proj_path):
-        tot_df = pd.read_csv(totals_proj_path)[['game_id', 'projected_fair_total']]
-        proj_data = pd.merge(proj_data, tot_df, on='game_id', how='left')
-        proj_data['projected_fair_total'] = proj_data['projected_fair_total'].fillna(44.0)
-    else:
-        proj_data['projected_fair_total'] = 44.0
-
-    proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
-    proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
-
-    proj_data['home_win_prob'] = win_cal.predict_proba(proj_data['proj_margin'].values.reshape(-1, 1))[:, 1]
-    proj_data['away_win_prob'] = 1.0 - proj_data['home_win_prob']
-    proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
-    proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
-
-    if 'spread_line' in proj_data.columns:
-        proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
-        proj_data['spread_diff'] = proj_data['proj_margin'] - proj_data['spread_line']
-        valid_sp = proj_data['spread_line'].notnull()
-        proj_data['spread_cover_prob'] = np.nan
-        if valid_sp.any():
-            diffs = proj_data.loc[valid_sp, 'spread_diff'].values.reshape(-1, 1)
-            p_home_cov = spread_cal.predict_proba(diffs)[:, 1]
-            proj_data.loc[valid_sp, 'spread_cover_prob'] = np.where(diffs.ravel() >= 0, p_home_cov, 1.0 - p_home_cov)
-    else:
-        proj_data['spread_line'] = np.nan
-        proj_data['spread_diff'] = np.nan
-        proj_data['spread_cover_prob'] = np.nan
-
-    out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
-    proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v3.0 Ensemble spreads saved to {out_csv}")
+## Mathematical Performance (2026 Holdout)
+| Metric | Result |
+|--------|:------:|
+| **Straight-Up Winner Accuracy** | **{su_acc * 100:.1f}%** |
+| **Win Probability Brier Score** | {win_brier:.4f} |
+| **Model Margin MAE** | {model_mae:.2f} pts *(Baseline: {base_mae:.2f})* |
+"""
+    with open(report_path, 'w') as f:
+        f.write(report)
+    print(f"Spread v3.0 evaluation written: {report_path}")
 
 if __name__ == "__main__":
-    generate_spread_projections()
+    train_spread_models()
