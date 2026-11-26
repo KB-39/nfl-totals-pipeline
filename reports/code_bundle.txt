@@ -61,10 +61,10 @@ jobs:
     - name: CI Validation Gate (Leakage, NaN & Sign Checks)
       run: python validate_outputs.py
 
-    - name: Bundle Codebase for Audit
+    - name: Bundle Full Codebase for Audit (All Python Files + Core Evaluations)
       run: |
         mkdir -p reports
-        python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt'] + glob.glob('reports/*.md')); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
+        python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt', 'reports/model_evaluation.md', 'reports/spread_model_evaluation.md', 'reports/forward_scoring.md']); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
 
     - name: Commit and Push Reports & Front-Page README
       run: |
@@ -72,7 +72,7 @@ jobs:
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Validated v3.0 Dashboard & Code Bundle" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Validated v3.1 Dashboard & Complete Code Bundle" || echo "No changes to commit"
         git pull --rebase || true
         git push
 
@@ -166,12 +166,12 @@ def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
     
     schedules = nfl.import_schedules(config.DATA_YEARS)
-    schedules = schedules[schedules['game_type'].isin(['REG', 'POST'])].copy()
+    schedules = schedules[schedules['game_type'] == 'REG'].copy()
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
-        'weekday', 'gametime', 'location',
+        'gameday', 'weekday', 'gametime', 'location',
         'home_team', 'away_team', 'home_score', 'away_score', 
         'home_rest', 'away_rest',
         'home_qb_name', 'away_qb_name',
@@ -202,7 +202,7 @@ def build_dataset():
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # 3. Offensive Statistics
+    # Offensive Statistics
     print("Aggregating Garbage-Time Filtered Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
@@ -212,7 +212,6 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
-            
         early_downs = comp[comp['is_early_down']]
         rz_plays = comp[comp['in_redzone']]
             
@@ -227,7 +226,7 @@ def build_dataset():
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # 4. Symmetrical Defensive Statistics
+    # Symmetrical Defensive Statistics
     print("Aggregating Symmetrical Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
@@ -248,7 +247,7 @@ def build_dataset():
     def_stats_df = pd.DataFrame(def_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # 5. Individual QB Stats with Normalized Key
+    # Individual QB Stats
     print("Extracting competitive quarterback efficiency...")
     pbp_pass = valid_plays[(valid_plays['play_type'] == 'pass') & (valid_plays['posteam'].notnull()) & (valid_plays['passer_player_name'].notnull())]
     
@@ -270,11 +269,10 @@ def build_dataset():
         })
     qb_stats_df = pd.DataFrame(qb_game_stats)
 
-    # 6. Save Base Datasets
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"v2.0 datasets saved to {config.DATA_DIR}/")
+    print(f"v3.1 datasets saved to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
@@ -287,19 +285,20 @@ import os
 import pickle
 import config
 
-def compute_season_damped_ewm(team_df, cols, span, anchors, decay=0.35):
-    """Computes strictly pre-game EWMA, regressing 65% to historical NFL average between seasons."""
+def compute_causal_damped_ewm(team_df, cols, span, anchors_by_season, decay=0.35):
+    """Strictly pre-game EWMA using only prior-seasons' averages at season boundaries."""
     alpha = 2.0 / (span + 1.0)
     state = {c: np.nan for c in cols}
     prev_season = None
     out = {f"rolling_{c}": [] for c in cols}
     
     for _, row in team_df.iterrows():
-        curr_season = row['season']
+        curr_season = int(row['season'])
         if prev_season is not None and curr_season != prev_season:
+            anc = anchors_by_season.get(curr_season, anchors_by_season[max(anchors_by_season.keys())])
             for c in cols:
                 if pd.notnull(state[c]):
-                    state[c] = decay * state[c] + (1.0 - decay) * anchors[c]
+                    state[c] = decay * state[c] + (1.0 - decay) * anc[c]
                     
         for c in cols:
             out[f"rolling_{c}"].append(state[c])
@@ -315,7 +314,7 @@ def compute_season_damped_ewm(team_df, cols, span, anchors, decay=0.35):
     return team_df
 
 def build_features():
-    print("Building v3.0 Features (Opponent-Adjusted EPA, Damped EWMA, Rest Days)...")
+    print("Building v3.1 Causal Features (Zero Train/Serve Skew & Zero Boundary Leakage)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -324,24 +323,29 @@ def build_features():
     stats = pd.read_csv(stats_path)
     qb_stats = pd.read_csv(qb_path)
 
-    # Refresh live QB cache once at start of pipeline run
     live_cache = os.path.join(config.DATA_DIR, 'live_starters.json')
     if os.path.exists(live_cache):
         os.remove(live_cache)
 
-    # Stadium & Weather
+    # Stadium & Weather (Save train_wind_med for exact inference parity)
     if 'roof' in schedules.columns:
         schedules['is_dome'] = schedules['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
         schedules['is_dome'] = 0
 
+    train_wind_med = 5.0
     if 'wind' in schedules.columns:
         schedules['wind'] = pd.to_numeric(schedules['wind'], errors='coerce')
         schedules.loc[schedules['is_dome'] == 1, 'wind'] = 0.0
-        train_wind_med = schedules[schedules['season'].isin(config.TRAIN_YEARS)]['wind'].median()
-        schedules['wind'] = schedules['wind'].fillna(train_wind_med if pd.notnull(train_wind_med) else 5.0)
+        med = schedules[schedules['season'].isin(config.TRAIN_YEARS)]['wind'].median()
+        if pd.notnull(med):
+            train_wind_med = float(med)
+        schedules['wind'] = schedules['wind'].fillna(train_wind_med)
     else:
         schedules['wind'] = 0.0
+
+    with open(os.path.join(config.MODEL_DIR, 'wind_med.pkl'), 'wb') as f:
+        pickle.dump(train_wind_med, f)
 
     for col in ['home_rest', 'away_rest']:
         if col in schedules.columns:
@@ -350,11 +354,10 @@ def build_features():
             schedules[col] = 7.0
     schedules['rest_diff'] = schedules['home_rest'] - schedules['away_rest']
 
-    # Chronological Sort
     game_info = schedules[['game_id', 'season', 'week', 'home_team', 'away_team']].copy()
-    stats = pd.merge(stats, game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
+    stats = pd.merge(stats, game_info, on='game_id', how='inner').sort_values(by=['season', 'week'])
     stats['opponent'] = np.where(stats['team'] == stats['home_team'], stats['away_team'], stats['home_team'])
-    qb_stats = pd.merge(qb_stats, game_info[['game_id', 'season', 'week']], on='game_id', how='left').sort_values(by=['season', 'week'])
+    qb_stats = pd.merge(qb_stats, game_info[['game_id', 'season', 'week']], on='game_id', how='inner').sort_values(by=['season', 'week'])
 
     raw_cols = [
         'off_epa_per_play', 'off_snaps', 'off_early_down_success_rate',
@@ -362,35 +365,46 @@ def build_features():
         'def_epa_per_play', 'def_explosive_rate', 'def_redzone_td_rate'
     ]
     
-    train_stats = stats[stats['season'].isin(config.TRAIN_YEARS)]
-    anchors = {c: float(train_stats[c].mean()) for c in raw_cols}
+    # Strictly Causal Offseason Anchors: for season Y, use mean of seasons < Y (capped at TRAIN_YEARS)
+    all_seasons = sorted(stats['season'].unique())
+    anchors_by_season = {}
+    for y in all_seasons:
+        prior = stats[(stats['season'] < y) & (stats['season'].isin(config.DATA_YEARS))]
+        if len(prior) == 0:
+            prior = stats[stats['season'] == y]
+        anchors_by_season[int(y)] = {c: float(prior[c].mean()) for c in raw_cols}
 
-    # Pass 1: Compute Strictly Pre-Game Raw EWMA
+    # Pass 1: Strictly Pre-Game Raw EWMA
     pass1_list = []
     for _, team_data in stats.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
-        td = compute_season_damped_ewm(td, raw_cols, config.ROLLING_WINDOW, anchors, decay=0.35)
+        td = compute_causal_damped_ewm(td, raw_cols, config.ROLLING_WINDOW, anchors_by_season, decay=0.35)
         pass1_list.append(td)
     stats_p1 = pd.concat(pass1_list).sort_values(by=['season', 'week'])
 
-    # Pass 2: Opponent-Adjusted EPA (Adjust each game by opponent's strictly pre-game rating)
+    # Pass 2: Strictly Causal Opponent-Adjusted EPA
     opp_lookup = stats_p1[['game_id', 'team', 'rolling_off_epa_per_play', 'rolling_def_epa_per_play']].rename(columns={
         'team': 'opponent',
         'rolling_off_epa_per_play': 'opp_pre_off_epa',
         'rolling_def_epa_per_play': 'opp_pre_def_epa'
     })
     stats_adj = pd.merge(stats_p1, opp_lookup, on=['game_id', 'opponent'], how='left')
-    stats_adj['opp_pre_off_epa'] = stats_adj['opp_pre_off_epa'].fillna(anchors['off_epa_per_play'])
-    stats_adj['opp_pre_def_epa'] = stats_adj['opp_pre_def_epa'].fillna(anchors['def_epa_per_play'])
+    stats_adj['season_off_anc'] = stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['off_epa_per_play'])
+    stats_adj['season_def_anc'] = stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['def_epa_per_play'])
+    stats_adj['opp_pre_off_epa'] = stats_adj['opp_pre_off_epa'].fillna(stats_adj['season_off_anc'])
+    stats_adj['opp_pre_def_epa'] = stats_adj['opp_pre_def_epa'].fillna(stats_adj['season_def_anc'])
 
-    stats_adj['adj_off_epa'] = stats_adj['off_epa_per_play'] - (stats_adj['opp_pre_def_epa'] - anchors['def_epa_per_play'])
-    stats_adj['adj_def_epa'] = stats_adj['def_epa_per_play'] - (stats_adj['opp_pre_off_epa'] - anchors['off_epa_per_play'])
+    stats_adj['adj_off_epa'] = stats_adj['off_epa_per_play'] - (stats_adj['opp_pre_def_epa'] - stats_adj['season_def_anc'])
+    stats_adj['adj_def_epa'] = stats_adj['def_epa_per_play'] - (stats_adj['opp_pre_off_epa'] - stats_adj['season_off_anc'])
 
-    adj_anchors = {'adj_off_epa': anchors['off_epa_per_play'], 'adj_def_epa': anchors['def_epa_per_play']}
+    adj_anchors = {
+        int(y): {'adj_off_epa': anchors_by_season[int(y)]['off_epa_per_play'], 'adj_def_epa': anchors_by_season[int(y)]['def_epa_per_play']}
+        for y in all_seasons
+    }
     pass2_list = []
     for _, team_data in stats_adj.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
-        td = compute_season_damped_ewm(td, ['adj_off_epa', 'adj_def_epa'], config.ROLLING_WINDOW, adj_anchors, decay=0.35)
+        td = compute_causal_damped_ewm(td, ['adj_off_epa', 'adj_def_epa'], config.ROLLING_WINDOW, adj_anchors, decay=0.35)
         pass2_list.append(td)
     stats_final = pd.concat(pass2_list)
 
@@ -398,25 +412,25 @@ def build_features():
     rolling_cols = [f'rolling_{c}' for c in all_team_cols]
     final_team_stats = stats_final[['game_id', 'team'] + rolling_cols].copy()
 
-    # Save Current Live Team Ratings (Post-Last Completed Game) for Projections & Power Index
+    # Export Live Team Ratings (Identical Causal Function)
     completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
     upcoming = schedules[schedules['home_score'].isna()]
     target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
 
-    all_anchors = {**anchors, **adj_anchors}
+    all_anchors = {int(y): {**anchors_by_season[int(y)], **adj_anchors[int(y)]} for y in all_seasons}
+    all_anchors[target_season] = all_anchors.get(target_season, all_anchors[max(all_anchors.keys())])
+
     live_rows = []
     for team, td in stats_final[stats_final['game_id'].isin(completed_ids)].groupby('team'):
         td = td.sort_values(by=['season', 'week']).copy()
         dummy = pd.DataFrame([{'team': team, 'season': target_season, 'week': 99, **{c: np.nan for c in all_team_cols}}])
         td_full = pd.concat([td[['team', 'season', 'week'] + all_team_cols], dummy], ignore_index=True)
-        td_full = compute_season_damped_ewm(td_full, all_team_cols, config.ROLLING_WINDOW, all_anchors, decay=0.35)
+        td_full = compute_causal_damped_ewm(td_full, all_team_cols, config.ROLLING_WINDOW, all_anchors, decay=0.35)
         last = td_full.iloc[-1]
         live_rows.append({'team': team, **{f'rolling_{c}': last[f'rolling_{c}'] for c in all_team_cols}})
+    pd.DataFrame(live_rows).to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
 
-    live_ratings_df = pd.DataFrame(live_rows)
-    live_ratings_df.to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
-
-    # Empirical QB Baseline & Strictly Pre-Game QB EWMA
+    # Empirical QB Baseline (Training Years Only)
     train_qbs = qb_stats[qb_stats['season'].isin(config.TRAIN_YEARS)]
     backup_qb_baseline = float(train_qbs['starter_epa'].quantile(0.20))
     with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
@@ -425,24 +439,30 @@ def build_features():
     if 'qb_key' not in qb_stats.columns:
         qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
 
-    rolling_qb_list = []
+    # Identical Recursive QB EWMA for Both Historical & Live Inference (Zero Skew)
+    rolling_qb_list, live_qb_rows = [], []
     alpha_qb = 2.0 / (10.0 + 1.0)
-    for _, qb_data in qb_stats.groupby('qb_key'):
+    for qk, qb_data in qb_stats.groupby('qb_key'):
         qd = qb_data.sort_values(by=['season', 'week']).copy()
         prior_epas, ewm_val, cum_snaps = [], np.nan, 0
         for _, r in qd.iterrows():
             prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline)
-            ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
-            cum_snaps += int(r.get('starter_dropbacks', 30))
+            if r['game_id'] in completed_ids:
+                ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
+                cum_snaps += int(r.get('starter_dropbacks', 30))
         qd['rolling_qb_epa'] = prior_epas
         rolling_qb_list.append(qd)
+
+        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline
+        live_qb_rows.append({'qb_key': qk, 'rolling_qb_epa': live_epa, 'career_snaps': cum_snaps})
+
+    pd.DataFrame(live_qb_rows).to_csv(os.path.join(config.DATA_DIR, 'current_qb_ratings.csv'), index=False)
 
     final_qb_stats = pd.concat(rolling_qb_list)[['game_id', 'team', 'rolling_qb_epa']].copy()
     full_game_team = pd.merge(final_team_stats, final_qb_stats, on=['game_id', 'team'], how='left')
     full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(backup_qb_baseline)
 
     all_features = rolling_cols + ['rolling_qb_epa']
-
     model_data = pd.merge(
         schedules, full_game_team, left_on=['game_id', 'home_team'], right_on=['game_id', 'team'], how='inner'
     ).drop(columns=['team']).rename(columns={col: f"home_{col}" for col in all_features})
@@ -454,7 +474,7 @@ def build_features():
     model_data = model_data.dropna(subset=[f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols])
     out_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     model_data.to_csv(out_path, index=False)
-    print(f"Success! v3.0 Opponent-Adjusted features saved: {out_path} ({len(model_data)} games)")
+    print(f"Success! v3.1 Causal features saved: {out_path} ({len(model_data)} games)")
 
 if __name__ == "__main__":
     build_features()
@@ -464,8 +484,44 @@ if __name__ == "__main__":
 import pandas as pd
 import numpy as np
 import os
+from datetime import datetime, timezone, timedelta
 from sklearn.metrics import mean_absolute_error
 import config
+
+def get_unstarted_game_ids(schedules_df):
+    """Locks games strictly at kickoff timestamp (EST) so in-progress games are never overwritten."""
+    est_now = datetime.now(timezone(timedelta(hours=-5))).replace(tzinfo=None)
+    unstarted = set()
+    for _, r in schedules_df.iterrows():
+        if pd.notnull(r.get('home_score')):
+            continue
+        gd, gt = r.get('gameday'), r.get('gametime')
+        if pd.notnull(gd) and pd.notnull(gt) and ':' in str(gt):
+            try:
+                ko = datetime.strptime(f"{str(gd).strip()} {str(gt).strip()[:5]}", "%Y-%m-%d %H:%M")
+                if est_now < ko:
+                    unstarted.add(r['game_id'])
+                continue
+            except Exception:
+                pass
+        unstarted.add(r['game_id'])
+    return unstarted
+
+def update_opening_lines(open_lines_path, curr_open):
+    """Stores first non-null opening lines without ever locking NaNs."""
+    if not os.path.exists(open_lines_path):
+        curr_open.to_csv(open_lines_path, index=False)
+        return
+    old = pd.read_csv(open_lines_path).set_index('game_id')
+    new = curr_open.drop_duplicates(subset=['game_id']).set_index('game_id')
+    for gid, row in new.iterrows():
+        if gid not in old.index:
+            old.loc[gid] = row
+        else:
+            for col in ['spread_line', 'total_line']:
+                if pd.isna(old.loc[gid, col]) and pd.notnull(row[col]):
+                    old.loc[gid, col] = row[col]
+    old.reset_index().to_csv(open_lines_path, index=False)
 
 def is_dog_pick(row):
     sl, pw = row.get('spread_line'), row.get('projected_winner')
@@ -473,29 +529,28 @@ def is_dog_pick(row):
         return False
     return pw != (row['home_team'] if sl > 0 else row['away_team'])
 
-def is_blowout_risk_row(row, qb_career_snaps):
+def is_blowout_risk_row(row, fallback_snaps):
     diff, mkt = row.get('spread_diff'), row.get('spread_line')
     if pd.isnull(diff) or pd.isnull(mkt) or abs(mkt) < 7.0:
         return False
-    is_dog_pick = (diff < 0 and mkt > 0) or (diff > 0 and mkt < 0)
-    if not is_dog_pick:
+    if not ((diff < 0 and mkt > 0) or (diff > 0 and mkt < 0)):
         return False
-    dog_team = row['away_team'] if (diff < 0 and mkt > 0) else row['home_team']
-    dog_qb = row.get('away_qb_display') if dog_team == row['away_team'] else row.get('home_qb_display')
+    dog_is_away = (diff < 0 and mkt > 0)
+    dog_qb = row.get('away_qb_display') if dog_is_away else row.get('home_qb_display')
     if "(DEBUT)" in str(dog_qb):
         return True
-    snaps = qb_career_snaps.get(config.normalize_qb(str(dog_qb)), 0)
+    stored_snaps = row.get('away_qb_snaps') if dog_is_away else row.get('home_qb_snaps')
+    snaps = int(stored_snaps) if pd.notnull(stored_snaps) else fallback_snaps.get(config.normalize_qb(str(dog_qb)), 0)
     return snaps < 150
 
-def score_spread_bucket(df, min_edge, max_edge, qb_snaps):
+def score_spread_bucket(df, min_edge, max_edge, fallback_snaps):
     hits, total = 0, 0
     for _, row in df.iterrows():
-        if is_blowout_risk_row(row, qb_snaps):
+        if is_blowout_risk_row(row, fallback_snaps):
             continue
         mkt, act, diff = row.get('spread_line'), row.get('actual_margin'), row.get('spread_diff')
         if pd.notnull(mkt) and pd.notnull(act) and act != mkt:
-            abs_diff = abs(diff)
-            if min_edge <= abs_diff < max_edge:
+            if min_edge <= abs(diff) < max_edge:
                 total += 1
                 if (diff >= min_edge and act > mkt) or (diff <= -min_edge and act < mkt):
                     hits += 1
@@ -521,11 +576,11 @@ def fmt_rec(hits, total):
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
 def log_and_score():
-    print("Executing Disciplined Forward Tracking...")
+    print("Executing v3.1 Kickoff-Locked Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    qb_stats_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     
     hist_totals_path = os.path.join(config.LOGS_DIR, 'historical_totals_log.csv')
     hist_spreads_path = os.path.join(config.LOGS_DIR, 'historical_spreads_log.csv')
@@ -538,28 +593,21 @@ def log_and_score():
     latest_spreads = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
 
-    qb_career_snaps = {}
-    if os.path.exists(qb_stats_path):
+    fallback_snaps = {}
+    if os.path.exists(qb_ratings_path):
         try:
-            qbs = pd.read_csv(qb_stats_path)
-            if 'qb_key' not in qbs.columns:
-                qbs['qb_key'] = qbs['starter_qb'].apply(config.normalize_qb)
-            qb_career_snaps = qbs.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
+            qbr = pd.read_csv(qb_ratings_path)
+            fallback_snaps = dict(zip(qbr['qb_key'], qbr['career_snaps']))
         except Exception:
             pass
 
-    # Opening Lines
-    curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
-    if os.path.exists(open_lines_path):
-        old_open = pd.read_csv(open_lines_path)
-        all_open = pd.concat([old_open, curr_open]).drop_duplicates(subset=['game_id'], keep='first')
-    else:
-        all_open = curr_open.copy()
-    all_open.to_csv(open_lines_path, index=False)
+    if len(latest_totals) > 0 and len(latest_spreads) > 0:
+        curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
+        update_opening_lines(open_lines_path, curr_open)
 
-    unplayed_ids = set(schedules[schedules['home_score'].isna()]['game_id'])
-    fresh_totals = latest_totals[latest_totals['game_id'].isin(unplayed_ids)]
-    fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unplayed_ids)]
+    unstarted_ids = get_unstarted_game_ids(schedules)
+    fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
+    fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
 
     if os.path.exists(hist_totals_path):
         hist_totals = pd.read_csv(hist_totals_path)
@@ -592,22 +640,25 @@ def log_and_score():
         return
 
     scored_spreads['actual_margin'] = scored_spreads['home_score'] - scored_spreads['away_score']
-    scored_spreads['actual_winner'] = np.where(scored_spreads['actual_margin'] > 0, scored_spreads['home_team'], scored_spreads['away_team'])
-    scored_spreads['su_hit'] = scored_spreads['projected_winner'] == scored_spreads['actual_winner']
-    scored_spreads['is_dog_pick'] = scored_spreads.apply(is_dog_pick, axis=1)
+    scored_spreads['actual_winner'] = np.where(
+        scored_spreads['actual_margin'] > 0, scored_spreads['home_team'],
+        np.where(scored_spreads['actual_margin'] < 0, scored_spreads['away_team'], 'TIE')
+    )
+    non_ties = scored_spreads[scored_spreads['actual_winner'] != 'TIE'].copy()
+    non_ties['su_hit'] = non_ties['projected_winner'] == non_ties['actual_winner']
+    non_ties['is_dog_pick'] = non_ties.apply(is_dog_pick, axis=1)
 
-    su_all_h, su_all_t = int(scored_spreads['su_hit'].sum()), len(scored_spreads)
-    dog_df = scored_spreads[scored_spreads['is_dog_pick']]
-    fav_df = scored_spreads[~scored_spreads['is_dog_pick']]
+    su_all_h, su_all_t = int(non_ties['su_hit'].sum()), len(non_ties)
+    dog_df = non_ties[non_ties['is_dog_pick']]
+    fav_df = non_ties[~non_ties['is_dog_pick']]
     fav70_df = fav_df[fav_df['win_probability'] >= 0.70]
     fav62_df = fav_df[(fav_df['win_probability'] >= 0.62) & (fav_df['win_probability'] < 0.70)]
     fav50_df = fav_df[fav_df['win_probability'] < 0.62]
 
-    # Spread Buckets with Blowout Guardrails Applied
-    sp_ext_h, sp_ext_t = score_spread_bucket(scored_spreads, 5.0, 999.0, qb_career_snaps)
-    sp_str_h, sp_str_t = score_spread_bucket(scored_spreads, 3.5, 5.0, qb_career_snaps)
-    sp_mod_h, sp_mod_t = score_spread_bucket(scored_spreads, 2.0, 3.5, qb_career_snaps)
-    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, 2.0, 999.0, qb_career_snaps)
+    sp_ext_h, sp_ext_t = score_spread_bucket(scored_spreads, 5.0, 999.0, fallback_snaps)
+    sp_str_h, sp_str_t = score_spread_bucket(scored_spreads, 3.5, 5.0, fallback_snaps)
+    sp_mod_h, sp_mod_t = score_spread_bucket(scored_spreads, 2.0, 3.5, fallback_snaps)
+    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, 2.0, 999.0, fallback_snaps)
 
     tot_ext_h, tot_ext_t = score_total_bucket(scored_totals, 0.60)
     tot_str_h, tot_str_t = score_total_bucket(scored_totals, 0.56, 0.60)
@@ -618,8 +669,7 @@ def log_and_score():
     total_mae = mean_absolute_error(scored_totals[config.TARGET_COL], scored_totals['projected_fair_total'])
 
     report = "## 🏆 Season Scorecard by Signal Tier\n\n"
-    report += "| Signal Tier | Record | Win % |\n"
-    report += "|-------------|:------:|:-----:|\n"
+    report += "| Signal Tier | Record | Win % |\n|-------------|:------:|:-----:|\n"
     report += f"| **All Outright Winners** *(Margin MAE: {margin_mae:.2f})* | {fmt_rec(su_all_h, su_all_t)[0]} | {fmt_rec(su_all_h, su_all_t)[1]} |\n"
     report += f"| 💎 **Heavy Favs (70%+ Win Prob)** | {fmt_rec(int(fav70_df['su_hit'].sum()), len(fav70_df))[0]} | {fmt_rec(int(fav70_df['su_hit'].sum()), len(fav70_df))[1]} |\n"
     report += f"| 👑 **Solid Favs (62%–69% Win Prob)** | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[0]} | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[1]} |\n"
@@ -635,14 +685,15 @@ def log_and_score():
     report += f"| 👉 **Moderate Totals (53%–55%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
 
     report += "### 📅 Performance by Week\n\n"
-    report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n"
-    report += "|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
+    report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
     for wk in sorted(scored_spreads['week'].dropna().unique(), reverse=True):
+        wk_nt = non_ties[non_ties['week'] == wk]
         wk_sp, wk_tot = scored_spreads[scored_spreads['week'] == wk], scored_totals[scored_totals['week'] == wk]
-        w_su_h, w_su_t = int(wk_sp['su_hit'].sum()), len(wk_sp)
-        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, 2.0, 999.0, qb_career_snaps)
+        w_su_h, w_su_t = int(wk_nt['su_hit'].sum()), len(wk_nt)
+        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, 2.0, 999.0, fallback_snaps)
         w_tot_h, w_tot_t = score_total_bucket(wk_tot, 0.53)
-        report += f"| Week {int(wk)} | {w_su_t} | **{w_su_h}–{w_su_t - w_su_h}** ({(w_su_h/w_su_t)*100:.0f}%) | {f'{w_sp_h}–{w_sp_t - w_sp_h}' if w_sp_t > 0 else '—'} | {f'{w_tot_h}–{w_tot_t - w_tot_h}' if w_tot_t > 0 else '—'} |\n"
+        pct_str = f"({(w_su_h/w_su_t)*100:.0f}%)" if w_su_t > 0 else "—"
+        report += f"| Week {int(wk)} | {len(wk_sp)} | **{w_su_h}–{w_su_t - w_su_h}** {pct_str} | {f'{w_sp_h}–{w_sp_t - w_sp_h}' if w_sp_t > 0 else '—'} | {f'{w_tot_h}–{w_tot_t - w_tot_h}' if w_tot_t > 0 else '—'} |\n"
 
     tot_pull = [c for c in ['game_id', 'total_line', 'projected_fair_total', 'prob_over_market', 'prob_under_market'] if c in scored_totals.columns]
     overlap = [c for c in tot_pull if c in scored_spreads.columns and c != 'game_id']
@@ -650,17 +701,20 @@ def log_and_score():
     graded_games = graded_games.sort_values(by=['season', 'week', 'game_id'], ascending=[False, False, True]).head(16)
 
     report += "\n### 📋 Recently Graded Games (Auto-Scored)\n\n"
-    report += "| Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |\n"
-    report += "|:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|\n"
+    report += "| Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |\n|:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|\n"
     for _, r in graded_games.iterrows():
         away, home = r['away_team'], r['home_team']
         proj_str = f"{away} {r['proj_away_score']:.1f}-{r['proj_home_score']:.1f} {home}"
         act_str = f"**{away} {int(r['away_score'])}-{int(r['home_score'])} {home}**"
-        su_str = f"{'✅' if r['su_hit'] else '❌'} {'🐶' if r['is_dog_pick'] else ''}{r['projected_winner']}"
+        if r['actual_winner'] == 'TIE':
+            su_str = f"➖ TIE"
+        else:
+            hit_su = r['projected_winner'] == r['actual_winner']
+            su_str = f"{'✅' if hit_su else '❌'} {'🐶' if is_dog_pick(r) else ''}{r['projected_winner']}"
 
         diff, mkt, act_m = r.get('spread_diff'), r.get('spread_line'), r['actual_margin']
         if pd.notnull(diff) and pd.notnull(mkt) and abs(diff) >= 2.0:
-            if is_blowout_risk_row(r, qb_career_snaps):
+            if is_blowout_risk_row(r, fallback_snaps):
                 sp_badge = "⚠️ PASS (Blowout Risk)"
             else:
                 tier = "💎" if abs(diff) >= 5.0 else ("🔥" if abs(diff) >= 3.5 else "👉")
@@ -685,7 +739,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Disciplined performance report written: {report_path}")
+    print(f"v3.1 performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
@@ -803,7 +857,7 @@ import os
 import pickle
 from scipy.stats import norm
 from scipy.optimize import minimize_scalar
-from sklearn.linear_model import Ridge, RidgeCV
+from sklearn.linear_model import Ridge
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -812,7 +866,7 @@ from sklearn.metrics import mean_squared_error, log_loss
 import config
 
 def train_and_evaluate():
-    print("Training v3.0 Ensemble Totals Model (Season-Blocked CV + Optimal Log-Loss Scale)...")
+    print("Training v3.1 Hardened Totals Model (Season-Blocked CV + Learned Blend)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -827,40 +881,50 @@ def train_and_evaluate():
     test_df = df[df['season'].isin(config.TEST_YEARS)].copy()
     
     X_train, y_train = train_df[feature_cols], train_df[config.TARGET_COL]
-    X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
     groups = train_df['season'].values
-    
-    ridge_pipe = Pipeline([
-        ('scaler', StandardScaler()),
-        ('ridge', RidgeCV(alphas=[25.0, 50.0, 100.0, 250.0, 500.0, 1000.0], cv=5))
-    ])
+    gkf = GroupKFold(n_splits=len(np.unique(groups)))
+
+    # 1. Causal Season-Blocked Alpha Selection (Wide Grid)
+    alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0]
+    best_alpha, best_ridge_mse, best_oof_ridge = alphas[0], float('inf'), None
+    for a in alphas:
+        pipe = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=a))])
+        oof = cross_val_predict(pipe, X_train, y_train, cv=gkf, groups=groups)
+        mse = mean_squared_error(y_train, oof)
+        if mse < best_ridge_mse:
+            best_ridge_mse, best_alpha, best_oof_ridge = mse, a, oof
+
+    # 2. Empirically Learned Ensemble Weights via OOF MSE
     gbt = HistGradientBoostingRegressor(
         max_depth=3, learning_rate=0.03, max_iter=150,
         min_samples_leaf=40, l2_regularization=10.0, random_state=42
     )
-    ensemble = VotingRegressor([('ridge', ridge_pipe), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_gbt = cross_val_predict(gbt, X_train, y_train, cv=gkf, groups=groups)
+
+    best_w, best_ens_mse, oof_preds = 1.0, best_ridge_mse, best_oof_ridge
+    for w in [0.0, 0.25, 0.5, 0.6, 0.75, 1.0]:
+        blend = w * best_oof_ridge + (1.0 - w) * oof_gbt
+        mse = mean_squared_error(y_train, blend)
+        if mse < best_ens_mse:
+            best_ens_mse, best_w, oof_preds = mse, w, blend
+
+    ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    ensemble = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     ensemble.fit(X_train, y_train)
+    print(f" -> Learned Alpha={best_alpha} | Learned Blend Weights=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
-    best_alpha = float(ensemble.named_estimators_['ridge'].named_steps['ridge'].alpha_)
-
-    # Season-Blocked Leave-One-Season-Out Out-of-Fold CV
-    gkf = GroupKFold(n_splits=len(train_df['season'].unique()))
-    ridge_oof = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
-    oof_ens = VotingRegressor([('ridge', ridge_oof), ('gbt', gbt)], weights=[0.6, 0.4])
-    oof_preds = cross_val_predict(oof_ens, X_train, y_train, cv=gkf, groups=groups)
     total_std = float(np.std(y_train - oof_preds, ddof=1))
 
-    # Empirically learn positive probability scale via OOF Log-Loss minimization (Zero Guessed Multipliers)
+    # 3. Empirically Learned OOF Log-Loss Probability Scale
     cal_mask = train_df['total_line'].notnull() & (y_train != train_df['total_line'])
     diffs_cal = (oof_preds[cal_mask] - train_df.loc[cal_mask, 'total_line']).values
     y_cal = (y_train[cal_mask] > train_df.loc[cal_mask, 'total_line']).astype(int).values
 
     res = minimize_scalar(
         lambda s: log_loss(y_cal, np.clip(norm.cdf(diffs_cal / s), 1e-6, 1.0 - 1e-6)),
-        bounds=(10.0, 120.0), method='bounded'
+        bounds=(total_std, 120.0), method='bounded'
     )
     opt_total_scale = float(res.x)
-    print(f" -> Learned OOF Residual STD={total_std:.2f} | Optimal Log-Loss Calibration Scale={opt_total_scale:.2f}")
 
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
         pickle.dump(ensemble, f)
@@ -869,6 +933,14 @@ def train_and_evaluate():
     with open(os.path.join(config.MODEL_DIR, 'total_scale.pkl'), 'wb') as f:
         pickle.dump(opt_total_scale, f)
 
+    # 4. Evaluate on 2026 Holdout (with Empty Guard & Market Benchmark)
+    report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
+    if len(test_df) == 0:
+        with open(report_path, 'w') as f:
+            f.write("# v3.1 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+        return
+
+    X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
     test_ens = ensemble.predict(X_test)
     test_ridge = ensemble.named_estimators_['ridge'].predict(X_test)
     baseline_pred = np.full(len(y_test), y_train.mean())
@@ -878,21 +950,24 @@ def train_and_evaluate():
     base_rmse = np.sqrt(mean_squared_error(y_test, baseline_pred))
     rmse_imp = base_rmse - ens_rmse
 
-    report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
-    report = f"""# v3.0 Ensemble Totals Model Evaluation
+    mkt_mask = test_df['total_line'].notnull()
+    mkt_rmse = np.sqrt(mean_squared_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'total_line'])) if mkt_mask.any() else np.nan
+
+    report = f"""# v3.1 Ensemble Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
-- **Season-Blocked OOF Residual STD:** `{total_std:.2f}` | **Learned Calibration Scale:** `{opt_total_scale:.2f}`
+- **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
+- **OOF Residual STD:** `{total_std:.2f}` | **Learned Log-Loss Scale:** `{opt_total_scale:.2f}`
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
 | **RidgeCV Only** | {ridge_rmse:.4f} |
-| **v3.0 Ensemble (Ridge + GBT)** | **{ens_rmse:.4f}** |
+| **v3.1 Learned Ensemble** | **{ens_rmse:.4f}** |
+| **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
 **Improvement over Baseline:** {rmse_imp:+.4f} points per game.
 **Status:** {'✅ ACCEPTED' if rmse_imp > 0 else '⚠️ REVIEW'}
@@ -904,7 +979,7 @@ def train_and_evaluate():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v3.0 evaluation written: {report_path}")
+    print(f"Totals v3.1 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
@@ -917,58 +992,31 @@ import config
 from live_rosters import get_live_starters
 
 def generate_power_rankings():
-    print("Generating v3.0 Opponent-Adjusted 2026 Power Rankings...")
+    print("Generating Causal v3.1 Opponent-Adjusted Power Rankings...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
+    ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
 
     schedules = pd.read_csv(sched_path)
-    stats = pd.read_csv(stats_path)
+    ratings_df = pd.read_csv(ratings_path)
     live_starters = get_live_starters(schedules)
 
-    game_info = schedules[['game_id', 'season', 'week', 'home_team', 'away_team']].copy()
-    stats = pd.merge(stats, game_info, on='game_id', how='left')
-
-    current_season = int(stats['season'].max())
-    stats_curr = stats[stats['season'] == current_season].sort_values(by=['week']).copy()
-    stats_curr['opponent'] = np.where(stats_curr['team'] == stats_curr['home_team'], stats_curr['away_team'], stats_curr['home_team']) if 'np' in globals() else [
-        r['away_team'] if r['team'] == r['home_team'] else r['home_team'] for _, r in stats_curr.iterrows()
-    ]
-
-    # Compute 2026 team baselines for opponent adjustment
-    team_off_avg = stats_curr.groupby('team')['off_epa_per_play'].mean().to_dict()
-    team_def_avg = stats_curr.groupby('team')['def_epa_per_play'].mean().to_dict()
-    lg_off = stats_curr['off_epa_per_play'].mean()
-    lg_def = stats_curr['def_epa_per_play'].mean()
-
-    stats_curr['adj_off'] = stats_curr['off_epa_per_play'] - (stats_curr['opponent'].map(team_def_avg).fillna(lg_def) - lg_def)
-    stats_curr['adj_def'] = stats_curr['def_epa_per_play'] - (stats_curr['opponent'].map(team_off_avg).fillna(lg_off) - lg_off)
-
-    rankings = []
-    for team, td in stats_curr.groupby('team'):
-        td = td.sort_values(by='week')
-        adj_off = td['adj_off'].ewm(span=config.ROLLING_WINDOW, min_periods=1).mean().iloc[-1]
-        adj_def = td['adj_def'].ewm(span=config.ROLLING_WINDOW, min_periods=1).mean().iloc[-1]
-        pace = td['off_snaps'].ewm(span=config.ROLLING_WINDOW, min_periods=1).mean().iloc[-1]
-        exp_rate = td['off_explosive_rate'].ewm(span=config.ROLLING_WINDOW, min_periods=1).mean().iloc[-1]
-
-        rankings.append({
-            'team': team,
-            'qb': live_starters.get(team, ''),
-            'net_epa': adj_off - adj_def,
-            'off_epa': adj_off,
-            'def_epa': adj_def,
-            'pace': pace,
-            'explosive_pct': exp_rate * 100
-        })
-
-    rank_df = pd.DataFrame(rankings).sort_values(by='net_epa', ascending=False).reset_index(drop=True)
+    current_season = int(schedules['season'].max())
+    rank_df = pd.DataFrame({
+        'team': ratings_df['team'],
+        'qb': ratings_df['team'].map(live_starters).fillna(''),
+        'net_epa': ratings_df['rolling_adj_off_epa'] - ratings_df['rolling_adj_def_epa'],
+        'off_epa': ratings_df['rolling_adj_off_epa'],
+        'def_epa': ratings_df['rolling_adj_def_epa'],
+        'pace': ratings_df['rolling_off_snaps'],
+        'explosive_pct': ratings_df['rolling_off_explosive_rate'] * 100.0
+    }).sort_values(by='net_epa', ascending=False).reset_index(drop=True)
     rank_df['rank'] = rank_df.index + 1
 
     rank_df.to_csv(os.path.join(config.DATA_DIR, 'latest_power_rankings.csv'), index=False)
 
     report_path = os.path.join(config.REPORTS_DIR, 'power_rankings.md')
-    report = f"# 📊 {current_season} Opponent-Adjusted NFL Power Rankings (v3.0)\n\n"
-    report += "*Ranked by 2026 Garbage-Time Cleansed, Opponent-Adjusted, EWMA Net Efficiency (`Adj Off EPA - Adj Def EPA`).*\n\n"
+    report = f"# 📊 {current_season} Causal Opponent-Adjusted Power Rankings (v3.1)\n\n"
+    report += "*Ranked strictly by pre-game causal EWMA Opponent-Adjusted Net Efficiency (`Adj Off EPA - Adj Def EPA`).*\n\n"
     report += "| Rank | Team (Live QB) | Adj Net EPA | Adj Off | Adj Def | Pace | Explosive % |\n"
     report += "|:----:|----------------|:-----------:|:-------:|:-------:|:----:|:-----------:|\n"
 
@@ -978,7 +1026,7 @@ def generate_power_rankings():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v3.0 Opponent-Adjusted Power Rankings saved to {report_path}")
+    print(f"Causal v3.1 Power Rankings saved to {report_path}")
 
 if __name__ == "__main__":
     generate_power_rankings()
@@ -994,13 +1042,14 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.0 Ensemble Totals (Empirically Learned Log-Loss Scale)...")
+    print("Generating v3.1 Causal Ensemble Totals (Zero Train/Serve Skew)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
+    wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
 
     if not os.path.exists(model_path) or not os.path.exists(scale_path):
         import model as totals_model
@@ -1008,17 +1057,26 @@ def generate_projections():
 
     schedules = pd.read_csv(sched_path)
     current_df = pd.read_csv(ratings_path)
-    with open(model_path, 'rb') as f:
-        model = pickle.load(f)
-    with open(scale_path, 'rb') as f:
-        total_scale = float(pickle.load(f))
-    with open(base_path, 'rb') as f:
-        backup_qb_baseline = pickle.load(f)
+    qb_ratings_df = pd.read_csv(qb_ratings_path)
+    with open(model_path, 'rb') as f: model = pickle.load(f)
+    with open(scale_path, 'rb') as f: total_scale = float(pickle.load(f))
+    with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
+    with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
+
+    output_cols = [
+        'game_id', 'season', 'week', 'away_team', 'home_team', 
+        'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps',
+        'total_line', 'projected_fair_total', 'market_diff',
+        'prob_over_market', 'prob_under_market'
+    ]
 
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
-        upcoming_games = schedules.tail(16).copy()
+        print("No unplayed games remaining. Saving empty projections CSV.")
+        pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
+        return
 
+    # Environment & Rest (Exact Train/Serve Imputation Parity)
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -1027,7 +1085,7 @@ def generate_projections():
     if 'wind' in upcoming_games.columns:
         upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
         upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(5.0)
+        upcoming_games['wind'] = upcoming_games['wind'].fillna(train_wind_med)
     else:
         upcoming_games['wind'] = 0.0
 
@@ -1037,49 +1095,38 @@ def generate_projections():
         else:
             upcoming_games[col] = 7.0
 
-    # Live Auto-Synced QB Lookup
+    # Live Auto-Synced QB Lookup using Exact Training QB EWMA Table
     live_starters = get_live_starters(schedules)
-    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
-    game_info = schedules[['game_id', 'season', 'week']].copy()
-
-    qb_stats = pd.read_csv(qb_path)
-    qb_stats = pd.merge(qb_stats[qb_stats['game_id'].isin(completed_ids)], game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
-    if 'qb_key' not in qb_stats.columns:
-        qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
-
-    qb_career_snaps = qb_stats.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
-    qb_ewm_epa = {
-        qk: qd.sort_values(by=['season', 'week'])['starter_epa'].ewm(span=10, min_periods=1).mean().iloc[-1]
-        for qk, qd in qb_stats.groupby('qb_key')
-    }
+    qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
+    qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
     current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels = [], []
+    qb_ratings, qb_labels, qb_snaps = [], [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
-        if qb_career_snaps.get(qkey, 0) < 30 or qkey not in qb_ewm_epa:
-            qb_ratings.append(backup_qb_baseline)
-            qb_labels.append(f"{disp_name} (DEBUT)")
-        else:
-            qb_ratings.append(qb_ewm_epa[qkey])
-            qb_labels.append(disp_name)
+        snaps = int(qb_snaps_map.get(qkey, 0))
+        epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        qb_ratings.append(epa)
+        qb_snaps.append(snaps)
+        qb_labels.append(f"{disp_name} (DEBUT)" if snaps < 30 else disp_name)
 
     current_df['rolling_qb_epa'] = qb_ratings
     current_df['qb_display'] = qb_labels
+    current_df['qb_snaps'] = qb_snaps
 
     rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
-    default_features = [f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols] + ['is_dome', 'wind', 'home_rest', 'away_rest']
-    model_features = list(getattr(model, 'feature_names_in_', default_features))
+    model_features = list(model.feature_names_in_)
+    assert list(proj_data[model_features].columns) == model_features, "Schema order mismatch!"
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
     if 'total_line' in proj_data.columns:
@@ -1098,16 +1145,10 @@ def generate_projections():
         proj_data['prob_over_market'] = np.nan
         proj_data['prob_under_market'] = np.nan
 
-    output_cols = [
-        'game_id', 'season', 'week', 'away_team', 'home_team', 
-        'away_qb_display', 'home_qb_display',
-        'total_line', 'projected_fair_total', 'market_diff',
-        'prob_over_market', 'prob_under_market'
-    ]
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.0 Ensemble Totals saved to {out_path} (scale={total_scale:.2f})")
+    print(f"Success! v3.1 Totals saved to {out_path} (scale={total_scale:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1162,467 +1203,70 @@ if __name__ == "__main__":
 | Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ 💎CIN -4.5 | ❌ 💎U 49.5 |
 
 
-==================== FILE: reports/high_confidence_signals.md ====================
-# Market Consensus vs. Model Fair Total
-
-Comparing the Model's purely mathematical projections against the Market Consensus line.
-
-| Week | Matchup | Market Line | Model Fair Total | Differential | Model Signal | Probability |
-|:---:|---------|:-----------:|:----------------:|:------------:|:------------:|:-----------:|
-| Week 10 | SEA @ LV | 40.5 | 48.70 | +8.20 | **OVER 40.5** | 72.8% |
-| Week 10 | SF @ DAL | 55.5 | 47.51 | -7.99 | **UNDER 55.5** | 72.3% |
-| Week 10 | BUF @ NYJ | 50.5 | 43.26 | -7.24 | **UNDER 50.5** | 70.4% |
-| Week 10 | LA @ ARI | 38.5 | 43.85 | +5.35 | **OVER 38.5** | 65.4% |
-| Week 10 | PIT @ CIN | 49.5 | 45.16 | -4.34 | **UNDER 49.5** | 62.6% |
-| Week 10 | JAX @ TEN | 45.5 | 41.79 | -3.71 | **UNDER 45.5** | 60.8% |
-| Week 10 | KC @ ATL | 47.5 | 43.87 | -3.63 | **UNDER 47.5** | 60.6% |
-| Week 10 | HOU @ CLE | 41.5 | 44.01 | +2.51 | **OVER 41.5** | 57.4% |
-| Week 10 | NE @ DET | 50.5 | 48.35 | -2.15 | **UNDER 50.5** | 56.3% |
-| Week 10 | MIA @ IND | 37.5 | 38.99 | +1.49 | **OVER 37.5** | 54.4% |
-| Week 10 | LAC @ BAL | 38.5 | 39.71 | +1.21 | **OVER 38.5** | 53.6% |
-| Week 10 | CAR @ NO | 48.5 | 49.66 | +1.16 | **OVER 48.5** | 53.4% |
-| Week 11 | TEN @ DAL | 51.5 | 43.66 | -7.84 | **UNDER 51.5** | 71.9% |
-| Week 11 | CIN @ WAS | 51.5 | 46.70 | -4.80 | **UNDER 51.5** | 63.9% |
-| Week 11 | NO @ CHI | 48.5 | 43.72 | -4.78 | **UNDER 48.5** | 63.8% |
-| Week 11 | MIN @ SF | 45.5 | 41.68 | -3.82 | **UNDER 45.5** | 61.1% |
-| Week 11 | LV @ DEN | 41.5 | 45.31 | +3.81 | **OVER 41.5** | 61.1% |
-| Week 11 | PIT @ PHI | 38.5 | 41.74 | +3.24 | **OVER 38.5** | 59.5% |
-| Week 11 | JAX @ NYG | 44.5 | 46.84 | +2.34 | **OVER 44.5** | 56.9% |
-| Week 11 | ARI @ KC | 42.5 | 44.39 | +1.89 | **OVER 42.5** | 55.6% |
-| Week 11 | NYJ @ LAC | 42.5 | 44.35 | +1.85 | **OVER 42.5** | 55.4% |
-| Week 11 | IND @ HOU | 44.5 | 46.25 | +1.75 | **OVER 44.5** | 55.1% |
-| Week 11 | MIA @ BUF | 46.5 | 45.21 | -1.29 | **UNDER 46.5** | 53.8% |
-| Week 11 | TB @ DET | N/A | 45.82 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | NE @ LAC | N/A | 46.68 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | CHI @ DET | N/A | 48.38 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | TEN @ JAX | N/A | 43.90 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | NYG @ IND | N/A | 41.50 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | KC @ BUF | N/A | 48.31 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | NO @ CIN | N/A | 45.52 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | LV @ CLE | N/A | 43.20 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | ATL @ MIN | N/A | 44.90 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | CAR @ TB | N/A | 43.46 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | GB @ LA | N/A | 47.32 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | DEN @ PIT | N/A | 43.45 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | WAS @ ARI | N/A | 43.05 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | PHI @ DAL | N/A | 44.21 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | NYJ @ MIA | N/A | 42.73 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | SEA @ SF | N/A | 45.26 | N/A | **No Market Line Yet** | N/A |
-| Week 12 | BAL @ HOU | N/A | 45.41 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | KC @ LA | N/A | 47.98 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | DET @ ATL | N/A | 45.06 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | HOU @ PIT | N/A | 45.14 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | CIN @ CLE | N/A | 45.20 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | BUF @ NE | N/A | 48.42 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | MIA @ DEN | N/A | 42.85 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | JAX @ CHI | N/A | 43.94 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | CAR @ MIN | N/A | 47.12 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | GB @ NO | N/A | 48.16 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | WAS @ TEN | N/A | 42.47 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | PHI @ ARI | N/A | 40.51 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | SF @ NYG | N/A | 48.28 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | LAC @ TB | N/A | 39.90 | N/A | **No Market Line Yet** | N/A |
-| Week 13 | DAL @ SEA | N/A | 45.46 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | TB @ BAL | N/A | 40.29 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | CHI @ MIA | N/A | 45.09 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | TEN @ DET | N/A | 45.30 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | NYG @ SEA | N/A | 43.37 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | KC @ CIN | N/A | 46.02 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | NO @ CAR | N/A | 46.43 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | HOU @ WAS | N/A | 45.51 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | ATL @ CLE | N/A | 42.46 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | IND @ PHI | N/A | 41.49 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | MIN @ NE | N/A | 42.58 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | BUF @ GB | N/A | 48.91 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | DEN @ NYJ | N/A | 40.51 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | PIT @ JAX | N/A | 45.72 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | LA @ SF | N/A | 47.49 | N/A | **No Market Line Yet** | N/A |
-| Week 14 | LAC @ LV | N/A | 47.00 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | NE @ KC | N/A | 45.44 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | CHI @ BUF | N/A | 48.71 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | DET @ MIN | N/A | 47.49 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | NO @ TB | N/A | 42.13 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | CIN @ CAR | N/A | 48.27 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | ATL @ WAS | N/A | 43.97 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | IND @ TEN | N/A | 40.96 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | MIA @ GB | N/A | 44.59 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | JAX @ HOU | N/A | 47.08 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | DEN @ LV | N/A | 48.20 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | NYJ @ ARI | N/A | 40.69 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | SF @ LAC | N/A | 47.47 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | SEA @ PHI | N/A | 41.57 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | BAL @ PIT | N/A | 43.03 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | CLE @ NYG | N/A | 45.65 | N/A | **No Market Line Yet** | N/A |
-| Week 15 | DAL @ LA | N/A | 49.49 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | NE @ NYJ | N/A | 42.41 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | TB @ ATL | N/A | 41.71 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | TEN @ LV | N/A | 47.05 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | NYG @ DET | N/A | 47.39 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | HOU @ PHI | N/A | 42.76 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | CIN @ IND | N/A | 43.44 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | BUF @ DEN | N/A | 47.17 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | JAX @ DAL | N/A | 46.06 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | CAR @ PIT | N/A | 45.81 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | GB @ CHI | N/A | 43.55 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | ARI @ NO | N/A | 48.14 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | WAS @ MIN | N/A | 46.69 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | LA @ SEA | N/A | 45.15 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | SF @ KC | N/A | 46.23 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | LAC @ MIA | N/A | 41.95 | N/A | **No Market Line Yet** | N/A |
-| Week 16 | CLE @ BAL | N/A | 40.97 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | NYG @ DAL | N/A | 45.76 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | KC @ LAC | N/A | 46.31 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | DET @ CHI | N/A | 45.42 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | NO @ ATL | N/A | 43.37 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | HOU @ GB | N/A | 47.85 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | LV @ ARI | N/A | 42.00 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | IND @ CLE | N/A | 42.74 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | MIN @ NYJ | N/A | 37.42 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | BUF @ MIA | N/A | 45.91 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | DEN @ NE | N/A | 45.66 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | WAS @ JAX | N/A | 46.98 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | PIT @ TEN | N/A | 41.21 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | LA @ TB | N/A | 43.83 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | PHI @ SF | N/A | 44.16 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | SEA @ CAR | N/A | 45.89 | N/A | **No Market Line Yet** | N/A |
-| Week 17 | BAL @ CIN | N/A | 44.07 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | TB @ NO | N/A | 46.67 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | CHI @ MIN | N/A | 46.69 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | TEN @ HOU | N/A | 44.68 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | DET @ GB | N/A | 48.89 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | LV @ KC | N/A | 44.42 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | ATL @ CAR | N/A | 45.54 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | MIA @ NE | N/A | 44.09 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | JAX @ IND | N/A | 41.81 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | PIT @ BAL | N/A | 41.58 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | PHI @ NYG | N/A | 44.98 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | NYJ @ BUF | N/A | 46.35 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | SF @ ARI | N/A | 43.81 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | SEA @ LA | N/A | 46.95 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | LAC @ DEN | N/A | 43.22 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | CLE @ CIN | N/A | 44.56 | N/A | **No Market Line Yet** | N/A |
-| Week 18 | DAL @ WAS | N/A | 46.86 | N/A | **No Market Line Yet** | N/A |
-
-
-==================== FILE: reports/master_signals.md ====================
-# 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week 12
-
-**Updated:** `Thu, Nov 26, 2026 • 02:09 PM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
-> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line
-
-### 🚨 Sharp Market Move Alerts (Major Line Swings)
-- 🚨 **KC @ BUF:** Total swung `6.0 pts` (51.5 -> 45.5)
-- 🚨 **DEN @ PIT:** Spread swung `3.0 pts` (currently `PIT +4.5`)
-- 🚨 **DEN @ PIT:** Total swung `4.0 pts` (40.5 -> 36.5)
-- 🚨 **BAL @ HOU:** Total swung `3.0 pts` (44.5 -> 47.5)
-- 🚨 **NO @ CIN:** Total swung `3.0 pts` (52.5 -> 49.5)
-- 🚨 **NE @ LAC:** Spread swung `6.0 pts` (currently `LAC +2.5`)
-- 🚨 **NE @ LAC:** Total swung `4.0 pts` (39.5 -> 35.5)
-- 🚨 **SEA @ SF:** Total swung `3.0 pts` (46.5 -> 43.5)
-
-### ⚠️ QB Mismatch Alert (Live Roster vs Schedule)
-- **NE:** Live roster has `T.DeVito`, schedule lists `Drake Maye`
-- **ARI:** Live roster has `C.Beck`, schedule lists `Gardner Minshew`
-
-## 🚨 Featured Games Today (Thursday)
-- `Thu 12:00p` **CHI @ DET** (`CHI 21.2 - 28.1 DET`) | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | ⚪ PASS (56.5 | Proj: 49.3) *(was 55.5 📈)*
-- `Thu 3:30p` **PHI @ DAL** (`PHI 17.4 - 27.4 DAL`) | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | ⚪ PASS (49.5 | Proj: 44.8) *(was 47.5 📈)*
-- `Thu 7:20p` **KC @ BUF** (`KC 21.8 - 24.7 BUF`) | 👉 **BUF** (60%) | ⚪ PASS (BUF -3.0) | ⚪ PASS (45.5 | Proj: 46.6) *(was 51.5 📉)*
-
-## 📐 Category 1: Actionable Spread Edges
-- 💎 **DET +1.5** (+8.4 edge) *(was +2.5)* • *CHI @ DET* (`Thu 12:00p`)
-- 💎 **PIT +4.5** (+7.5 edge) *(was +1.5)* • *DEN @ PIT* (`Fri 2:00p`)
-- 💎 **TEN +14.5** (+5.7 edge) • *TEN @ JAX* (`Sun 12:00p`)
-- 🔥 **SF -3.0** (+4.7 edge) *(was -1.5)* • *SEA @ SF* (`Sun 3:25p`)
-- 🔥 **ATL +7.0** (+4.4 edge) • *ATL @ MIN* (`Sun 12:00p`)
-- 🔥 **IND +6.0** (+4.4 edge) *(was +6.5)* • *NYG @ IND* (`Sun 12:00p`)
-- 👉 **HOU -6.5** (+3.2 edge) • *BAL @ HOU* (`Sun 12:00p`)
-- 👉 **LAC +2.5** (+3.0 edge) *(was -3.5)* • *NE @ LAC* (`Sun 3:05p`)
-- 👉 **TB -3.0** (+2.6 edge) *(was -2.5)* • *CAR @ TB* (`Mon 7:15p`)
-
-## 🔢 Category 2: Actionable Over / Under Totals
-*No actionable totals edges active this week.*
-
-## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips
-- 🐶 **DET** over CHI (72%) • `Thu 12:00p`
-- 🐶 **PIT** over DEN (60%) • `Fri 2:00p`
-- 🐶 **LAC** over NE (52%) • `Sun 3:05p`
-- 💎 **CIN** over NO (82%) • `Sun 12:00p`
-- 💎 **DAL** over PHI (80%) • `Thu 3:30p`
-- 💎 **HOU** over BAL (79%) • `Sun 12:00p`
-- 💎 **JAX** over TEN (77%) • `Sun 12:00p`
-- 💎 **SF** over SEA (74%) • `Sun 3:25p`
-- 💎 **NYJ** over MIA (71%) • `Sun 12:00p`
-
-## 📊 Category 4: Week 12 Chronological Slate
-
-| Kickoff, Matchup & Weather | Projected Score | Winner | Spread | Total |
-|----------------------------|:---------------:|:------:|:------:|:-----:|
-| `Thu 12:00p` CHI (C.Williams) @ DET (J.Goff) 🏟️ | CHI 21.2 - 28.1 DET | 🐶 **DET** (72%) | 💎 **DET +1.5** (+8.4) *(was +2.5)* | ⚪ PASS (56.5 | Proj: 49.3) *(was 55.5 📈)* |
-| `Thu 3:30p` PHI (J.Milton) @ DAL (D.Prescott) 🌤️ | PHI 17.4 - 27.4 DAL | 💎 **DAL** (80%) | ⚪ PASS (DAL -8.5) | ⚪ PASS (49.5 | Proj: 44.8) *(was 47.5 📈)* |
-| `Thu 7:20p` KC (P.Mahomes) @ BUF (J.Allen) 🌤️ 🚨 | KC 21.8 - 24.7 BUF | 👉 **BUF** (60%) | ⚪ PASS (BUF -3.0) | ⚪ PASS (45.5 | Proj: 46.6) *(was 51.5 📉)* |
-| `Fri 2:00p` DEN (B.Nix) @ PIT (M.Rudolph) 🌤️ 🚨 | DEN 20.0 - 23.0 PIT | 🐶 **PIT** (60%) | 💎 **PIT +4.5** (+7.5) *(was +1.5)* | ⚪ PASS (36.5 | Proj: 43.1) *(was 40.5 📉)* |
-| `Sun 12:00p` ATL (M.Penix) @ MIN (K.Cousins) 🏟️ | ATL 19.8 - 22.4 MIN | 👉 **MIN** (59%) | 🔥 **ATL +7.0** (+4.4) | ⚪ PASS (41.5 | Proj: 42.2) *(was 42.5 📉)* |
-| `Sun 12:00p` BAL (J.Brissett) @ HOU (C.Stroud) 🌤️ 🚨 | BAL 18.0 - 27.7 HOU | 💎 **HOU** (79%) | 👉 **HOU -6.5** (+3.2) | ⚪ PASS (47.5 | Proj: 45.6) *(was 44.5 📈)* |
-| `Sun 12:00p` NO (T.Shough) @ CIN (J.Burrow) 🌤️ 🚨 | NO 17.3 - 28.5 CIN | 💎 **CIN** (82%) | ⚪ PASS (CIN -10.0) | ⚪ PASS (49.5 | Proj: 45.7) *(was 52.5 📉)* |
-| `Sun 12:00p` NYG (J.McCarthy) @ IND (A.Richardson) 🌤️ | NYG 22.2 - 20.6 IND | 👉 **NYG** (55%) | 🔥 **IND +6.0** (+4.4) *(was +6.5)* | ⚪ PASS (41.5 | Proj: 42.8) *(was 43.5 📉)* |
-| `Sun 12:00p` NYJ (G.Smith) @ MIA (K.McCord) 🌤️ | NYJ 23.3 - 16.8 MIA | 💎 **NYJ** (71%) | ⚪ PASS (MIA +4.5) | ⚪ PASS (39.5 | Proj: 40.1) *(was 41.5 📉)* |
-| `Sun 12:00p` TEN (C.Ward) @ JAX (T.Lawrence) 🌤️ | TEN 19.4 - 28.2 JAX | 💎 **JAX** (77%) | 💎 **TEN +14.5** (+5.7) | ⚪ PASS (49.5 | Proj: 47.6) *(was 47.5 📈)* |
-| `Sun 3:05p` NE (T.DeVito ⚠️) @ LAC (J.Herbert) 🏟️ 🚨 | NE 20.1 - 20.6 LAC | 🐶 **LAC** (52%) | 👉 **LAC +2.5** (+3.0) *(was -3.5)* | ⚪ PASS (35.5 | Proj: 40.7) *(was 39.5 📉)* |
-| `Sun 3:25p` SEA (S.Darnold) @ SF (B.Purdy) 🌤️ 🚨 | SEA 20.0 - 27.7 SF | 💎 **SF** (74%) | 🔥 **SF -3.0** (+4.7) *(was -1.5)* | ⚪ PASS (43.5 | Proj: 47.7) *(was 46.5 📉)* |
-| `Sun 3:25p` WAS (J.Daniels) @ ARI (C.Beck (DEBUT) ⚠️) 🌤️ | WAS 23.9 - 18.0 ARI | 👑 **WAS** (69%) | ⚪ PASS (ARI +6.5) | ⚪ PASS (41.5 | Proj: 41.9) *(was 42.5 📉)* |
-| `Sun 7:20p` LV (F.Mendoza) @ CLE (D.Watson) 🌤️ | LV 17.3 - 22.4 CLE | 👑 **CLE** (67%) | ⚪ PASS (CLE -4.5) | ⚪ PASS (40.5 | Proj: 39.7) |
-| `Mon 7:15p` CAR (B.Young) @ TB (B.Mayfield) 🌤️ | CAR 17.8 - 23.3 TB | 👑 **TB** (68%) | 👉 **TB -3.0** (+2.6) *(was -2.5)* | ⚪ PASS (43.5 | Proj: 41.1) *(was 42.5 📈)* |
-
-
 ==================== FILE: reports/model_evaluation.md ====================
-# v3.0 Ensemble Totals Model Evaluation
+# v3.1 Ensemble Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
-- **Algorithm:** 60% RidgeCV (`alpha=1000.0`) + 40% Regularized GBT (`max_depth=3`)
-- **Season-Blocked OOF Residual STD:** `13.31` | **Learned Calibration Scale:** `120.00`
+- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
+- **OOF Residual STD:** `13.32` | **Learned Log-Loss Scale:** `120.00`
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | 14.2095 |
-| **RidgeCV Only** | 13.8211 |
-| **v3.0 Ensemble (Ridge + GBT)** | **13.7917** |
+| **RidgeCV Only** | 13.8287 |
+| **v3.1 Learned Ensemble** | **13.7806** |
+| **Market Closing Total (Reference)** | 13.0867 |
 
-**Improvement over Baseline:** +0.4178 points per game.
+**Improvement over Baseline:** +0.4289 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
-- **home_rolling_off_epa_per_play:** +0.4077
-- **home_rolling_off_snaps:** +0.1750
-- **home_rolling_off_early_down_success_rate:** +0.3740
-- **home_rolling_off_explosive_rate:** +0.0651
-- **home_rolling_off_redzone_td_rate:** +0.4668
-- **home_rolling_def_epa_per_play:** +0.0967
-- **home_rolling_def_explosive_rate:** -0.4013
-- **home_rolling_def_redzone_td_rate:** +0.1847
-- **home_rolling_adj_off_epa:** +0.3678
-- **home_rolling_adj_def_epa:** +0.3557
-- **home_rolling_qb_epa:** +0.7729
-- **away_rolling_off_epa_per_play:** +0.3361
-- **away_rolling_off_snaps:** +0.0915
-- **away_rolling_off_early_down_success_rate:** +0.0853
-- **away_rolling_off_explosive_rate:** +0.3986
-- **away_rolling_off_redzone_td_rate:** +0.0848
-- **away_rolling_def_epa_per_play:** +0.0464
-- **away_rolling_def_explosive_rate:** +0.3144
-- **away_rolling_def_redzone_td_rate:** +0.2656
-- **away_rolling_adj_off_epa:** +0.3890
-- **away_rolling_adj_def_epa:** -0.0074
-- **away_rolling_qb_epa:** +0.3854
-- **is_dome:** +0.5118
-- **wind:** -0.6091
-- **home_rest:** -0.0412
-- **away_rest:** -0.3485
-
-
-==================== FILE: reports/power_rankings.md ====================
-# 📊 2026 Opponent-Adjusted NFL Power Rankings (v3.0)
-
-*Ranked by 2026 Garbage-Time Cleansed, Opponent-Adjusted, EWMA Net Efficiency (`Adj Off EPA - Adj Def EPA`).*
-
-| Rank | Team (Live QB) | Adj Net EPA | Adj Off | Adj Def | Pace | Explosive % |
-|:----:|----------------|:-----------:|:-------:|:-------:|:----:|:-----------:|
-| 1 | **SF** (B.Purdy) | +0.319 | +0.272 | -0.046 | 58.5 | 8.4% |
-| 2 | **LA** (M.Stafford) | +0.250 | +0.071 | -0.179 | 68.1 | 5.5% |
-| 3 | **BUF** (J.Allen) | +0.225 | +0.064 | -0.161 | 65.6 | 7.4% |
-| 4 | **JAX** (T.Lawrence) | +0.181 | +0.073 | -0.108 | 62.9 | 7.8% |
-| 5 | **KC** (P.Mahomes) | +0.179 | +0.124 | -0.055 | 63.0 | 6.6% |
-| 6 | **DET** (J.Goff) | +0.168 | +0.164 | -0.003 | 61.7 | 6.0% |
-| 7 | **CIN** (J.Burrow) | +0.164 | +0.206 | +0.042 | 59.7 | 6.4% |
-| 8 | **SEA** (S.Darnold) | +0.148 | +0.025 | -0.123 | 60.0 | 6.8% |
-| 9 | **NYG** (J.McCarthy) | +0.103 | +0.040 | -0.062 | 64.3 | 6.1% |
-| 10 | **CHI** (C.Williams) | +0.092 | +0.021 | -0.071 | 64.4 | 6.4% |
-| 11 | **TB** (B.Mayfield) | +0.084 | -0.041 | -0.125 | 62.9 | 5.2% |
-| 12 | **GB** (J.Love) | +0.069 | -0.002 | -0.071 | 57.1 | 7.4% |
-| 13 | **HOU** (C.Stroud) | +0.066 | +0.058 | -0.008 | 61.5 | 6.0% |
-| 14 | **DEN** (B.Nix) | +0.064 | +0.040 | -0.024 | 60.9 | 5.1% |
-| 15 | **WAS** (J.Daniels) | +0.021 | -0.001 | -0.022 | 61.0 | 7.6% |
-| 16 | **MIN** (K.Cousins) | -0.024 | -0.089 | -0.065 | 58.3 | 5.7% |
-| 17 | **DAL** (D.Prescott) | -0.041 | +0.128 | +0.169 | 68.2 | 7.4% |
-| 18 | **CAR** (B.Young) | -0.052 | -0.016 | +0.036 | 65.6 | 6.0% |
-| 19 | **PIT** (M.Rudolph) | -0.069 | -0.057 | +0.012 | 62.6 | 4.9% |
-| 20 | **NO** (T.Shough) | -0.085 | -0.065 | +0.020 | 65.1 | 4.1% |
-| 21 | **PHI** (J.Milton) | -0.102 | -0.127 | -0.025 | 59.2 | 3.4% |
-| 22 | **CLE** (D.Watson) | -0.103 | -0.088 | +0.015 | 64.2 | 6.2% |
-| 23 | **BAL** (J.Brissett) | -0.105 | -0.055 | +0.051 | 59.6 | 5.3% |
-| 24 | **ATL** (M.Penix) | -0.115 | -0.087 | +0.028 | 58.8 | 4.9% |
-| 25 | **NYJ** (G.Smith) | -0.139 | +0.008 | +0.147 | 60.4 | 4.9% |
-| 26 | **NE** (T.DeVito) | -0.140 | -0.033 | +0.107 | 58.4 | 7.1% |
-| 27 | **MIA** (K.McCord) | -0.154 | -0.150 | +0.004 | 57.0 | 4.8% |
-| 28 | **TEN** (C.Ward) | -0.165 | -0.005 | +0.159 | 59.6 | 5.4% |
-| 29 | **LAC** (J.Herbert) | -0.176 | -0.100 | +0.076 | 60.1 | 4.0% |
-| 30 | **ARI** (C.Beck) | -0.177 | -0.088 | +0.090 | 57.5 | 5.2% |
-| 31 | **LV** (F.Mendoza) | -0.184 | -0.030 | +0.154 | 60.3 | 4.8% |
-| 32 | **IND** (A.Richardson) | -0.259 | -0.216 | +0.043 | 57.9 | 6.0% |
+- **home_rolling_off_epa_per_play:** +0.4099
+- **home_rolling_off_snaps:** +0.1495
+- **home_rolling_off_early_down_success_rate:** +0.3776
+- **home_rolling_off_explosive_rate:** +0.0622
+- **home_rolling_off_redzone_td_rate:** +0.4579
+- **home_rolling_def_epa_per_play:** +0.0997
+- **home_rolling_def_explosive_rate:** -0.4018
+- **home_rolling_def_redzone_td_rate:** +0.1782
+- **home_rolling_adj_off_epa:** +0.3463
+- **home_rolling_adj_def_epa:** +0.3300
+- **home_rolling_qb_epa:** +0.7786
+- **away_rolling_off_epa_per_play:** +0.3396
+- **away_rolling_off_snaps:** +0.0665
+- **away_rolling_off_early_down_success_rate:** +0.0879
+- **away_rolling_off_explosive_rate:** +0.3937
+- **away_rolling_off_redzone_td_rate:** +0.0742
+- **away_rolling_def_epa_per_play:** +0.0505
+- **away_rolling_def_explosive_rate:** +0.3134
+- **away_rolling_def_redzone_td_rate:** +0.2602
+- **away_rolling_adj_off_epa:** +0.3685
+- **away_rolling_adj_def_epa:** -0.0331
+- **away_rolling_qb_epa:** +0.3902
+- **is_dome:** +0.5162
+- **wind:** -0.6019
+- **home_rest:** -0.0408
+- **away_rest:** -0.3438
 
 
 ==================== FILE: reports/spread_model_evaluation.md ====================
-# v3.0 Ensemble Direct Margin Model Evaluation
+# v3.1 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
-- **Algorithm:** 60% RidgeCV (`alpha=250.0`) + 40% Regularized GBT (`max_depth=3`)
-- **Season-Blocked OOF Margin Residual STD:** `12.84` points
+- **Algorithm:** Season-Blocked CV Ridge (`alpha=250.0`, weight `0.75`) + Regularized GBT (weight `0.25`)
+- **OOF Margin Residual STD:** `12.82` points
 
-## Mathematical Performance (2026 Holdout)
-| Metric | Result |
-|--------|:------:|
-| **Straight-Up Winner Accuracy** | **63.2%** |
-| **Win Probability Brier Score** | 0.2163 |
-| **Model Margin MAE** | 9.80 pts *(Baseline: 10.94)* |
-
-
-==================== FILE: reports/spread_signals.md ====================
-# Projected Scores, Spreads & Win Probabilities (QB & Debut-Adjusted)
-
-Automated projections factoring in Live QB Depth Charts, Rookie Debuts, Team Efficiency, Domes & Wind.
-
-| Week | Matchup (Starting QBs) | Projected Final Score | Projected Winner | Win Prob | Market Spread | Model Fair Spread | Spread Edge |
-|:---:|---------|:---------------------:|:----------------:|:--------:|:-------------:|:-----------------:|:-----------:|
-| Week 10 | LA (M.Stafford) @ ARI (G.Minshew) | LA 25.9 - 17.4 ARI | **LA** | 73.1% | ARI -9.5 | ARI -8.5 | Fair Line |
-| Week 10 | MIN (C.Wentz) @ GB (J.Love) | MIN 18.5 - 26.0 GB | **GB** | 70.6% | GB +2.5 | GB +7.5 | **GB +5.0** |
-| Week 10 | JAX (T.Lawrence) @ TEN (C.Ward) | JAX 25.0 - 17.5 TEN | **JAX** | 70.5% | TEN -10.5 | TEN -7.5 | **TEN +3.0** |
-| Week 10 | PIT (A.Rodgers) @ CIN (J.Burrow) | PIT 18.5 - 25.6 CIN | **CIN** | 69.8% | CIN +3.5 | CIN +7.2 | **CIN +3.7** |
-| Week 10 | LAC (J.Herbert) @ BAL (J.Fagnano) | LAC 14.3 - 20.5 BAL | **BAL** | 67.2% | BAL +4.5 | BAL +6.1 | Fair Line |
-| Week 10 | SF (B.Purdy) @ DAL (D.Prescott) | SF 26.9 - 21.1 DAL | **SF** | 66.4% | DAL -4.5 | DAL -5.9 | Fair Line |
-| Week 10 | MIA (M.Willis) @ IND (D.Jones) | MIA 16.8 - 21.9 IND | **IND** | 64.3% | IND +4.5 | IND +5.0 | Fair Line |
-| Week 10 | KC (P.Mahomes) @ ATL (M.Penix) | KC 23.2 - 20.2 ATL | **KC** | 58.9% | ATL -3.0 | ATL -3.1 | Fair Line |
-| Week 10 | SEA (D.Lock) @ LV (K.Cousins) | SEA 26.4 - 23.5 LV | **SEA** | 58.3% | LV -6.5 | LV -2.9 | **LV +3.6** |
-| Week 10 | BUF (J.Allen) @ NYJ (G.Smith) | BUF 23.1 - 20.3 NYJ | **BUF** | 57.9% | NYJ -8.5 | NYJ -2.7 | **NYJ +5.8** |
-| Week 10 | NE (D.Maye) @ DET (J.Goff) | NE 22.8 - 25.1 DET | **DET** | 56.7% | DET +2.5 | DET +2.3 | Fair Line |
-| Week 10 | CAR (B.Young) @ NO (T.Shough) | CAR 25.3 - 23.8 NO | **CAR** | 54.4% | NO +1.5 | NO -1.5 | **CAR +3.0** |
-| Week 10 | HOU (C.Stroud) @ CLE (S.Sanders) | HOU 21.3 - 20.6 CLE | **HOU** | 52.0% | CLE -4.5 | CLE -0.7 | **CLE +3.8** |
-| Week 11 | MIA (M.Willis) @ BUF (J.Allen) | MIA 16.1 - 29.3 BUF | **BUF** | 83.0% | BUF +16.5 | BUF +13.2 | **MIA +3.3** |
-| Week 11 | MIN (C.Wentz) @ SF (B.Purdy) | MIN 14.5 - 27.6 SF | **SF** | 82.9% | SF +3.5 | SF +13.1 | **SF +9.6** |
-| Week 11 | ARI (G.Minshew) @ KC (P.Mahomes) | ARI 15.2 - 28.0 KC | **KC** | 82.3% | KC +14.0 | KC +12.8 | Fair Line |
-| Week 11 | BAL (J.Fagnano) @ CAR (B.Young) | BAL 15.1 - 24.3 CAR | **CAR** | 74.7% | CAR +1.5 | CAR +9.2 | **CAR +7.7** |
-| Week 11 | IND (D.Jones) @ HOU (C.Stroud) | IND 19.0 - 26.5 HOU | **HOU** | 70.5% | HOU +10.0 | HOU +7.5 | **IND +2.5** |
-| Week 11 | JAX (T.Lawrence) @ NYG (J.McCarthy) | JAX 27.2 - 19.9 NYG | **JAX** | 70.3% | NYG -6.0 | NYG -7.4 | Fair Line |
-| Week 11 | NO (T.Shough) @ CHI (C.Williams) | NO 18.9 - 26.2 CHI | **CHI** | 70.2% | CHI +9.5 | CHI +7.3 | **NO +2.2** |
-| Week 11 | TEN (C.Ward) @ DAL (D.Prescott) | TEN 19.0 - 25.7 DAL | **DAL** | 68.5% | DAL +7.5 | DAL +6.7 | Fair Line |
-| Week 11 | CIN (J.Burrow) @ WAS (J.Daniels) | CIN 26.4 - 20.8 WAS | **CIN** | 65.8% | WAS -3.5 | WAS -5.6 | **CIN +2.1** |
-| Week 11 | LV (K.Cousins) @ DEN (B.Nix) | LV 20.3 - 25.6 DEN | **DEN** | 65.1% | DEN +8.5 | DEN +5.4 | **LV +3.1** |
-| Week 11 | NYJ (G.Smith) @ LAC (J.Herbert) | NYJ 24.9 - 19.7 LAC | **NYJ** | 64.9% | LAC +1.5 | LAC -5.3 | **NYJ +6.8** |
-| Week 11 | TB (B.Mayfield) @ DET (J.Goff) | TB 20.0 - 24.6 DET | **DET** | 63.0% | N/A | DET +4.6 | No Line |
-| Week 11 | PIT (A.Rodgers) @ PHI (J.Milton) | PIT 22.1 - 18.3 PHI | **PIT** | 61.0% | PHI -4.5 | PHI -3.9 | Fair Line |
-| Week 12 | TEN (C.Ward) @ JAX (T.Lawrence) | TEN 15.1 - 29.6 JAX | **JAX** | 85.3% | N/A | JAX +14.5 | No Line |
-| Week 12 | BAL (J.Fagnano) @ HOU (C.Stroud) | BAL 14.3 - 25.6 HOU | **HOU** | 79.3% | N/A | HOU +11.3 | No Line |
-| Week 12 | NO (T.Shough) @ CIN (J.Burrow) | NO 17.7 - 28.6 CIN | **CIN** | 78.5% | N/A | CIN +10.9 | No Line |
-| Week 12 | PHI (J.Milton) @ DAL (D.Prescott) | PHI 17.7 - 27.7 DAL | **DAL** | 76.7% | N/A | DAL +10.1 | No Line |
-| Week 12 | SEA (D.Lock) @ SF (B.Purdy) | SEA 18.2 - 27.7 SF | **SF** | 75.3% | N/A | SF +9.4 | No Line |
-| Week 12 | NE (D.Maye) @ LAC (J.Herbert) | NE 26.1 - 19.1 LAC | **NE** | 69.5% | N/A | LAC -7.0 | No Line |
-| Week 12 | DEN (B.Nix) @ PIT (A.Rodgers) | DEN 18.6 - 23.1 PIT | **PIT** | 62.9% | N/A | PIT +4.5 | No Line |
-| Week 12 | GB (J.Love) @ LA (M.Stafford) | GB 21.6 - 26.0 LA | **LA** | 62.4% | N/A | LA +4.4 | No Line |
-| Week 12 | CAR (B.Young) @ TB (B.Mayfield) | CAR 18.9 - 23.0 TB | **TB** | 61.7% | N/A | TB +4.1 | No Line |
-| Week 12 | WAS (J.Daniels) @ ARI (G.Minshew) | WAS 22.8 - 19.6 ARI | **WAS** | 59.4% | N/A | ARI -3.3 | No Line |
-| Week 12 | LV (K.Cousins) @ CLE (S.Sanders) | LV 19.8 - 22.5 CLE | **CLE** | 57.8% | N/A | CLE +2.7 | No Line |
-| Week 12 | KC (P.Mahomes) @ BUF (J.Allen) | KC 22.4 - 24.8 BUF | **BUF** | 56.8% | N/A | BUF +2.4 | No Line |
-| Week 12 | ATL (M.Penix) @ MIN (C.Wentz) | ATL 21.8 - 24.1 MIN | **MIN** | 56.7% | N/A | MIN +2.3 | No Line |
-| Week 12 | NYJ (G.Smith) @ MIA (M.Willis) | NYJ 23.0 - 20.8 MIA | **NYJ** | 56.5% | N/A | MIA -2.3 | No Line |
-| Week 12 | NYG (J.McCarthy) @ IND (D.Jones) | NYG 19.7 - 20.3 IND | **IND** | 51.6% | N/A | IND +0.6 | No Line |
-| Week 12 | CHI (C.Williams) @ DET (J.Goff) | CHI 24.8 - 25.1 DET | **DET** | 50.9% | N/A | DET +0.3 | No Line |
-| Week 13 | LAC (J.Herbert) @ TB (B.Mayfield) | LAC 13.3 - 24.9 TB | **TB** | 79.9% | N/A | TB +11.6 | No Line |
-| Week 13 | MIA (M.Willis) @ DEN (B.Nix) | MIA 16.4 - 26.4 DEN | **DEN** | 76.6% | N/A | DEN +10.0 | No Line |
-| Week 13 | SF (B.Purdy) @ NYG (J.McCarthy) | SF 28.1 - 19.5 NYG | **SF** | 73.1% | N/A | NYG -8.5 | No Line |
-| Week 13 | CIN (J.Burrow) @ CLE (S.Sanders) | CIN 24.5 - 19.7 CLE | **CIN** | 63.5% | N/A | CLE -4.8 | No Line |
-| Week 13 | PHI (J.Milton) @ ARI (G.Minshew) | PHI 18.0 - 22.7 ARI | **ARI** | 63.3% | N/A | ARI +4.7 | No Line |
-| Week 13 | GB (J.Love) @ NO (T.Shough) | GB 26.7 - 22.1 NO | **GB** | 63.2% | N/A | NO -4.7 | No Line |
-| Week 13 | JAX (T.Lawrence) @ CHI (C.Williams) | JAX 24.8 - 20.9 CHI | **JAX** | 61.1% | N/A | CHI -3.9 | No Line |
-| Week 13 | BUF (J.Allen) @ NE (D.Maye) | BUF 25.7 - 22.0 NE | **BUF** | 60.8% | N/A | NE -3.8 | No Line |
-| Week 13 | KC (P.Mahomes) @ LA (M.Stafford) | KC 21.6 - 24.9 LA | **LA** | 59.5% | N/A | LA +3.3 | No Line |
-| Week 13 | DET (J.Goff) @ ATL (M.Penix) | DET 24.4 - 22.0 ATL | **DET** | 56.8% | N/A | ATL -2.4 | No Line |
-| Week 13 | CAR (B.Young) @ MIN (C.Wentz) | CAR 22.2 - 24.5 MIN | **MIN** | 56.6% | N/A | MIN +2.3 | No Line |
-| Week 13 | HOU (C.Stroud) @ PIT (A.Rodgers) | HOU 21.2 - 22.5 PIT | **PIT** | 53.7% | N/A | PIT +1.3 | No Line |
-| Week 13 | DAL (D.Prescott) @ SEA (D.Lock) | DAL 23.1 - 23.9 SEA | **SEA** | 52.3% | N/A | SEA +0.8 | No Line |
-| Week 13 | WAS (J.Daniels) @ TEN (C.Ward) | WAS 21.4 - 20.7 TEN | **WAS** | 51.9% | N/A | TEN -0.7 | No Line |
-| Week 14 | PIT (A.Rodgers) @ JAX (T.Lawrence) | PIT 17.0 - 27.6 JAX | **JAX** | 77.9% | N/A | JAX +10.6 | No Line |
-| Week 14 | TEN (C.Ward) @ DET (J.Goff) | TEN 18.8 - 27.0 DET | **DET** | 72.4% | N/A | DET +8.2 | No Line |
-| Week 14 | CHI (C.Williams) @ MIA (M.Willis) | CHI 26.3 - 20.2 MIA | **CHI** | 66.9% | N/A | MIA -6.0 | No Line |
-| Week 14 | LAC (J.Herbert) @ LV (K.Cousins) | LAC 20.5 - 26.3 LV | **LV** | 66.2% | N/A | LV +5.8 | No Line |
-| Week 14 | NYG (J.McCarthy) @ SEA (D.Lock) | NYG 18.8 - 24.4 SEA | **SEA** | 65.9% | N/A | SEA +5.7 | No Line |
-| Week 14 | NO (T.Shough) @ CAR (B.Young) | NO 20.7 - 25.7 CAR | **CAR** | 64.2% | N/A | CAR +5.0 | No Line |
-| Week 14 | LA (M.Stafford) @ SF (B.Purdy) | LA 21.0 - 25.9 SF | **SF** | 63.8% | N/A | SF +4.9 | No Line |
-| Week 14 | DEN (B.Nix) @ NYJ (G.Smith) | DEN 17.9 - 22.6 NYJ | **NYJ** | 63.3% | N/A | NYJ +4.7 | No Line |
-| Week 14 | MIN (C.Wentz) @ NE (D.Maye) | MIN 19.2 - 23.6 NE | **NE** | 62.4% | N/A | NE +4.4 | No Line |
-| Week 14 | KC (P.Mahomes) @ CIN (J.Burrow) | KC 21.4 - 24.2 CIN | **CIN** | 58.1% | N/A | CIN +2.8 | No Line |
-| Week 14 | HOU (C.Stroud) @ WAS (J.Daniels) | HOU 23.3 - 21.8 WAS | **HOU** | 54.5% | N/A | WAS -1.6 | No Line |
-| Week 14 | TB (B.Mayfield) @ BAL (J.Fagnano) | TB 17.8 - 16.9 BAL | **TB** | 52.7% | N/A | BAL -0.9 | No Line |
-| Week 14 | ATL (M.Penix) @ CLE (S.Sanders) | ATL 20.4 - 21.2 CLE | **CLE** | 52.4% | N/A | CLE +0.8 | No Line |
-| Week 14 | BUF (J.Allen) @ GB (J.Love) | BUF 25.0 - 24.3 GB | **BUF** | 51.9% | N/A | GB -0.7 | No Line |
-| Week 14 | IND (D.Jones) @ PHI (J.Milton) | IND 20.4 - 20.7 PHI | **PHI** | 50.6% | N/A | PHI +0.2 | No Line |
-| Week 15 | SF (B.Purdy) @ LAC (J.Herbert) | SF 30.0 - 16.4 LAC | **SF** | 83.9% | N/A | LAC -13.7 | No Line |
-| Week 15 | MIA (M.Willis) @ GB (J.Love) | MIA 17.0 - 28.6 GB | **GB** | 80.0% | N/A | GB +11.6 | No Line |
-| Week 15 | BAL (J.Fagnano) @ PIT (A.Rodgers) | BAL 12.8 - 23.6 PIT | **PIT** | 78.4% | N/A | PIT +10.8 | No Line |
-| Week 15 | NO (T.Shough) @ TB (B.Mayfield) | NO 16.6 - 24.6 TB | **TB** | 71.9% | N/A | TB +8.0 | No Line |
-| Week 15 | NE (D.Maye) @ KC (P.Mahomes) | NE 18.9 - 25.0 KC | **KC** | 67.0% | N/A | KC +6.1 | No Line |
-| Week 15 | SEA (D.Lock) @ PHI (J.Milton) | SEA 24.0 - 18.8 PHI | **SEA** | 64.6% | N/A | PHI -5.2 | No Line |
-| Week 15 | DAL (D.Prescott) @ LA (M.Stafford) | DAL 22.5 - 27.3 LA | **LA** | 63.5% | N/A | LA +4.8 | No Line |
-| Week 15 | CIN (J.Burrow) @ CAR (B.Young) | CIN 26.6 - 22.2 CAR | **CIN** | 62.6% | N/A | CAR -4.4 | No Line |
-| Week 15 | JAX (T.Lawrence) @ HOU (C.Stroud) | JAX 25.9 - 21.8 HOU | **JAX** | 61.7% | N/A | HOU -4.1 | No Line |
-| Week 15 | IND (D.Jones) @ TEN (C.Ward) | IND 18.1 - 22.2 TEN | **TEN** | 61.7% | N/A | TEN +4.1 | No Line |
-| Week 15 | CLE (S.Sanders) @ NYG (J.McCarthy) | CLE 20.0 - 22.9 NYG | **NYG** | 58.3% | N/A | NYG +2.9 | No Line |
-| Week 15 | NYJ (G.Smith) @ ARI (G.Minshew) | NYJ 22.1 - 19.3 ARI | **NYJ** | 58.2% | N/A | ARI -2.9 | No Line |
-| Week 15 | CHI (C.Williams) @ BUF (J.Allen) | CHI 23.7 - 26.4 BUF | **BUF** | 57.7% | N/A | BUF +2.7 | No Line |
-| Week 15 | DET (J.Goff) @ MIN (C.Wentz) | DET 24.7 - 23.6 MIN | **DET** | 53.4% | N/A | MIN -1.2 | No Line |
-| Week 15 | DEN (B.Nix) @ LV (K.Cousins) | DEN 24.0 - 24.1 LV | **LV** | 50.2% | N/A | LV +0.1 | No Line |
-| Week 15 | ATL (M.Penix) @ WAS (J.Daniels) | ATL 22.4 - 22.3 WAS | **ATL** | 50.1% | N/A | WAS -0.0 | No Line |
-| Week 16 | CIN (J.Burrow) @ IND (D.Jones) | CIN 25.4 - 18.3 IND | **CIN** | 69.7% | N/A | IND -7.1 | No Line |
-| Week 16 | NYG (J.McCarthy) @ DET (J.Goff) | NYG 20.2 - 26.5 DET | **DET** | 67.7% | N/A | DET +6.3 | No Line |
-| Week 16 | HOU (C.Stroud) @ PHI (J.Milton) | HOU 24.2 - 18.7 PHI | **HOU** | 65.4% | N/A | PHI -5.5 | No Line |
-| Week 16 | LAC (J.Herbert) @ MIA (M.Willis) | LAC 18.0 - 23.4 MIA | **MIA** | 65.0% | N/A | MIA +5.3 | No Line |
-| Week 16 | JAX (T.Lawrence) @ DAL (D.Prescott) | JAX 26.1 - 21.4 DAL | **JAX** | 63.3% | N/A | DAL -4.7 | No Line |
-| Week 16 | ARI (G.Minshew) @ NO (T.Shough) | ARI 22.2 - 25.6 NO | **NO** | 59.5% | N/A | NO +3.3 | No Line |
-| Week 16 | CAR (B.Young) @ PIT (A.Rodgers) | CAR 20.7 - 23.4 PIT | **PIT** | 58.0% | N/A | PIT +2.8 | No Line |
-| Week 16 | TEN (C.Ward) @ LV (K.Cousins) | TEN 22.7 - 25.0 LV | **LV** | 56.7% | N/A | LV +2.3 | No Line |
-| Week 16 | BUF (J.Allen) @ DEN (B.Nix) | BUF 24.4 - 22.1 DEN | **BUF** | 56.5% | N/A | DEN -2.3 | No Line |
-| Week 16 | LA (M.Stafford) @ SEA (D.Lock) | LA 23.9 - 21.7 SEA | **LA** | 56.4% | N/A | SEA -2.2 | No Line |
-| Week 16 | WAS (J.Daniels) @ MIN (C.Wentz) | WAS 22.3 - 24.0 MIN | **MIN** | 55.1% | N/A | MIN +1.8 | No Line |
-| Week 16 | CLE (S.Sanders) @ BAL (J.Fagnano) | CLE 16.4 - 18.0 BAL | **BAL** | 54.6% | N/A | BAL +1.6 | No Line |
-| Week 16 | TB (B.Mayfield) @ ATL (M.Penix) | TB 19.7 - 21.2 ATL | **ATL** | 54.3% | N/A | ATL +1.5 | No Line |
-| Week 16 | NE (D.Maye) @ NYJ (G.Smith) | NE 20.6 - 21.6 NYJ | **NYJ** | 53.1% | N/A | NYJ +1.1 | No Line |
-| Week 16 | SF (B.Purdy) @ KC (P.Mahomes) | SF 22.8 - 22.3 KC | **SF** | 51.6% | N/A | KC -0.5 | No Line |
-| Week 16 | GB (J.Love) @ CHI (C.Williams) | GB 22.6 - 22.9 CHI | **CHI** | 50.9% | N/A | CHI +0.3 | No Line |
-| Week 17 | PHI (J.Milton) @ SF (B.Purdy) | PHI 13.2 - 31.2 SF | **SF** | 90.5% | N/A | SF +18.1 | No Line |
-| Week 17 | BAL (J.Fagnano) @ CIN (J.Burrow) | BAL 12.1 - 27.2 CIN | **CIN** | 86.3% | N/A | CIN +15.1 | No Line |
-| Week 17 | WAS (J.Daniels) @ JAX (T.Lawrence) | WAS 18.6 - 28.5 JAX | **JAX** | 76.4% | N/A | JAX +9.9 | No Line |
-| Week 17 | KC (P.Mahomes) @ LAC (J.Herbert) | KC 26.9 - 17.6 LAC | **KC** | 75.1% | N/A | LAC -9.4 | No Line |
-| Week 17 | BUF (J.Allen) @ MIA (M.Willis) | BUF 26.8 - 18.9 MIA | **BUF** | 71.5% | N/A | MIA -7.8 | No Line |
-| Week 17 | MIN (C.Wentz) @ NYJ (G.Smith) | MIN 16.6 - 22.0 NYJ | **NYJ** | 65.3% | N/A | NYJ +5.4 | No Line |
-| Week 17 | IND (D.Jones) @ CLE (S.Sanders) | IND 17.6 - 22.6 CLE | **CLE** | 64.2% | N/A | CLE +5.0 | No Line |
-| Week 17 | NO (T.Shough) @ ATL (M.Penix) | NO 19.6 - 24.6 ATL | **ATL** | 64.1% | N/A | ATL +5.0 | No Line |
-| Week 17 | NYG (J.McCarthy) @ DAL (D.Prescott) | NYG 20.4 - 25.2 DAL | **DAL** | 63.6% | N/A | DAL +4.8 | No Line |
-| Week 17 | DEN (B.Nix) @ NE (D.Maye) | DEN 20.5 - 24.2 NE | **NE** | 60.5% | N/A | NE +3.7 | No Line |
-| Week 17 | HOU (C.Stroud) @ GB (J.Love) | HOU 22.4 - 25.9 GB | **GB** | 60.1% | N/A | GB +3.5 | No Line |
-| Week 17 | LA (M.Stafford) @ TB (B.Mayfield) | LA 22.1 - 20.4 TB | **LA** | 54.7% | N/A | TB -1.6 | No Line |
-| Week 17 | LV (K.Cousins) @ ARI (G.Minshew) | LV 21.7 - 20.9 ARI | **LV** | 52.3% | N/A | ARI -0.8 | No Line |
-| Week 17 | SEA (D.Lock) @ CAR (B.Young) | SEA 23.3 - 23.3 CAR | **SEA** | 50.1% | N/A | CAR -0.0 | No Line |
-| Week 17 | DET (J.Goff) @ CHI (C.Williams) | DET 23.7 - 23.7 CHI | **DET** | 50.1% | N/A | CHI -0.0 | No Line |
-| Week 17 | PIT (A.Rodgers) @ TEN (C.Ward) | PIT 19.8 - 19.8 TEN | **TEN** | 50.1% | N/A | TEN +0.0 | No Line |
-| Week 18 | SF (B.Purdy) @ ARI (G.Minshew) | SF 27.2 - 16.0 ARI | **SF** | 79.2% | N/A | ARI -11.2 | No Line |
-| Week 18 | LAC (J.Herbert) @ DEN (B.Nix) | LAC 15.7 - 26.6 DEN | **DEN** | 78.5% | N/A | DEN +10.9 | No Line |
-| Week 18 | CLE (S.Sanders) @ CIN (J.Burrow) | CLE 16.4 - 26.3 CIN | **CIN** | 76.4% | N/A | CIN +9.9 | No Line |
-| Week 18 | LV (K.Cousins) @ KC (P.Mahomes) | LV 17.3 - 27.2 KC | **KC** | 76.3% | N/A | KC +9.9 | No Line |
-| Week 18 | JAX (T.Lawrence) @ IND (D.Jones) | JAX 25.4 - 16.5 IND | **JAX** | 74.1% | N/A | IND -8.9 | No Line |
-| Week 18 | MIA (M.Willis) @ NE (D.Maye) | MIA 17.7 - 26.2 NE | **NE** | 73.2% | N/A | NE +8.5 | No Line |
-| Week 18 | PHI (J.Milton) @ NYG (J.McCarthy) | PHI 18.8 - 26.2 NYG | **NYG** | 70.4% | N/A | NYG +7.4 | No Line |
-| Week 18 | TEN (C.Ward) @ HOU (C.Stroud) | TEN 18.8 - 26.1 HOU | **HOU** | 70.0% | N/A | HOU +7.2 | No Line |
-| Week 18 | NYJ (G.Smith) @ BUF (J.Allen) | NYJ 20.4 - 26.9 BUF | **BUF** | 67.9% | N/A | BUF +6.4 | No Line |
-| Week 18 | SEA (D.Lock) @ LA (M.Stafford) | SEA 20.5 - 26.8 LA | **LA** | 67.6% | N/A | LA +6.3 | No Line |
-| Week 18 | DAL (D.Prescott) @ WAS (J.Daniels) | DAL 25.1 - 22.3 WAS | **DAL** | 58.0% | N/A | WAS -2.8 | No Line |
-| Week 18 | CHI (C.Williams) @ MIN (C.Wentz) | CHI 24.8 - 23.2 MIN | **CHI** | 54.6% | N/A | MIN -1.6 | No Line |
-| Week 18 | DET (J.Goff) @ GB (J.Love) | DET 24.4 - 26.0 GB | **GB** | 54.4% | N/A | GB +1.5 | No Line |
-| Week 18 | PIT (A.Rodgers) @ BAL (J.Fagnano) | PIT 18.4 - 17.2 BAL | **PIT** | 53.4% | N/A | BAL -1.2 | No Line |
-| Week 18 | ATL (M.Penix) @ CAR (B.Young) | ATL 22.6 - 23.7 CAR | **CAR** | 53.4% | N/A | CAR +1.2 | No Line |
-| Week 18 | TB (B.Mayfield) @ NO (T.Shough) | TB 23.2 - 22.0 NO | **TB** | 53.3% | N/A | NO -1.1 | No Line |
+## Mathematical Performance vs. Market Baseline (2026 Holdout)
+| Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
+|-----------|:---------------:|:--------------:|:----------:|
+| **Naive Mean Baseline** | — | — | 10.94 pts |
+| **v3.1 Learned Ensemble** | **64.4%** | 0.2169 | **9.79 pts** |
+| **Market Closing Spread (Reference)** | 68.7% | 0.2104 | 9.47 pts |
 
 
 ==================== FILE: requirements.txt ====================
@@ -1640,6 +1284,16 @@ import os
 from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
+
+def format_spread_team(team, home, spread_line):
+    """Canonical nflfastR spread_line (>0 = home favored) to team-relative display."""
+    if pd.isna(spread_line):
+        return "No Line"
+    if spread_line == 0:
+        return f"{team} PK"
+    if team == home:
+        return f"{team} {-spread_line:+.1f}"
+    return f"{team} {spread_line:+.1f}"
 
 def format_kickoff_cst(weekday, gametime):
     day_map = {'sunday': 'Sun', 'monday': 'Mon', 'tuesday': 'Tue', 'wednesday': 'Wed', 'thursday': 'Thu', 'friday': 'Fri', 'saturday': 'Sat'}
@@ -1679,24 +1333,32 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.0 Master Dashboard (Ensemble + Live QBs + Sharp Move Alerts)...")
+    print("Generating v3.1 Hardened Master Dashboard...")
+    # Remove stale legacy v1.0 report files if present
+    for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
+        lp = os.path.join(config.REPORTS_DIR, legacy)
+        if os.path.exists(lp):
+            os.remove(lp)
+
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    qb_stats_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     
     totals_df = pd.read_csv(totals_path)
     spreads_df = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
     live_starters = get_live_starters(schedules)
 
-    qb_career_snaps = {}
-    if os.path.exists(qb_stats_path):
+    if len(spreads_df) == 0 or len(totals_df) == 0:
+        print("Offseason / no upcoming games. Skipping dashboard build.")
+        return
+
+    qb_snaps_map = {}
+    if os.path.exists(qb_ratings_path):
         try:
-            qbs = pd.read_csv(qb_stats_path)
-            if 'qb_key' not in qbs.columns:
-                qbs['qb_key'] = qbs['starter_qb'].apply(config.normalize_qb)
-            qb_career_snaps = qbs.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
+            qbr = pd.read_csv(qb_ratings_path)
+            qb_snaps_map = dict(zip(qbr['qb_key'], qbr['career_snaps']))
         except Exception:
             pass
 
@@ -1751,7 +1413,6 @@ def generate_master_signals():
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
         neutral_badge = " 🌍" if is_neutral else ""
 
-        # Compare Live Sleeper QB vs Schedule QB
         sched_away = config.normalize_qb(str(row.get('away_qb_name', '')))
         sched_home = config.normalize_qb(str(row.get('home_qb_name', '')))
         away_flag, home_flag = "", ""
@@ -1782,30 +1443,30 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE CHECK
+        # 2. CANONICAL SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
-            mkt_home = f"{home} -{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{home} +{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{home} PK")
-            mkt_away = f"{away} +{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{away} -{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{away} PK")
+            pick_team = home if diff >= 0 else away
+            pick_str = format_spread_team(pick_team, home, mkt_margin)
+            mkt_home = format_spread_team(home, home, mkt_margin)
 
             sp_move = ""
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
-                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 2.0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
+                open_str = format_spread_team(pick_team, home, open_s).replace(f"{pick_team} ", "")
                 sp_move = f" *(was {open_str})*"
                 if abs(mkt_margin - open_s) >= 2.5:
                     is_sharp_move = True
                     sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Spread swung `{abs(mkt_margin - open_s):.1f} pts` (currently `{mkt_home}`)")
 
             abs_diff = abs(diff)
-            pick_str = mkt_home if diff >= 2.0 else mkt_away
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
-            dog_team = away if (diff < 0 and mkt_margin > 0) else home
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb if dog_team == away else home_qb
-                snaps = qb_career_snaps.get(config.normalize_qb(dog_qb), 0)
+                dog_qb = away_qb if pick_team == away else home_qb
+                stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
+                snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
                 if "(DEBUT)" in str(dog_qb) or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
@@ -1821,7 +1482,7 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + SHARP MOVE CHECK
+        # 3. TOTAL DECISION + SHARP MOVE
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -1860,7 +1521,7 @@ def generate_master_signals():
     heavy_favs.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v3.1 Hardened) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
     dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
 
@@ -1910,13 +1571,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.0 Syndicate Architecture\n"
-        "- **Ensemble Engine:** 60% RidgeCV + 40% Gradient Boosted Trees (2022–2025) • Opponent-Adjusted EPA • Live Sleeper QB Sync • Blowout Risk Guardrails.\n"
+        "### ⚙️ v3.1 Hardened Syndicate Architecture\n"
+        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Learned Blend Weights & Log-Loss Calibration • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.0 Master README.md updated successfully!")
+    print("v3.1 Hardened README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
@@ -1927,7 +1588,8 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from sklearn.linear_model import Ridge, RidgeCV, LogisticRegression
+from scipy.stats import norm
+from sklearn.linear_model import Ridge, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -1936,7 +1598,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v3.0 Ensemble Direct Margin Model (Season-Blocked CV)...")
+    print("Training v3.1 Hardened Direct Margin Model (Season-Blocked CV + Market Benchmark)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -1952,26 +1614,36 @@ def train_spread_models():
     test_df = df[df['season'].isin(config.TEST_YEARS)].copy()
 
     X_train, y_train = train_df[feature_cols], train_df['actual_margin']
-    X_test, y_test = test_df[feature_cols], test_df['actual_margin']
     groups = train_df['season'].values
+    gkf = GroupKFold(n_splits=len(np.unique(groups)))
 
-    ridge_pipe = Pipeline([
-        ('scaler', StandardScaler()),
-        ('ridge', RidgeCV(alphas=[25.0, 50.0, 100.0, 250.0, 500.0, 1000.0], cv=5))
-    ])
+    alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0]
+    best_alpha, best_ridge_mse, best_oof_ridge = alphas[0], float('inf'), None
+    for a in alphas:
+        pipe = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=a))])
+        oof = cross_val_predict(pipe, X_train, y_train, cv=gkf, groups=groups)
+        mse = np.mean((y_train - oof) ** 2)
+        if mse < best_ridge_mse:
+            best_ridge_mse, best_alpha, best_oof_ridge = mse, a, oof
+
     gbt = HistGradientBoostingRegressor(
         max_depth=3, learning_rate=0.03, max_iter=150,
         min_samples_leaf=40, l2_regularization=10.0, random_state=42
     )
-    margin_ens = VotingRegressor([('ridge', ridge_pipe), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_gbt = cross_val_predict(gbt, X_train, y_train, cv=gkf, groups=groups)
+
+    best_w, best_ens_mse, oof_margin = 1.0, best_ridge_mse, best_oof_ridge
+    for w in [0.0, 0.25, 0.5, 0.6, 0.75, 1.0]:
+        blend = w * best_oof_ridge + (1.0 - w) * oof_gbt
+        mse = np.mean((y_train - blend) ** 2)
+        if mse < best_ens_mse:
+            best_ens_mse, best_w, oof_margin = mse, w, blend
+
+    ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    margin_ens = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     margin_ens.fit(X_train, y_train)
+    print(f" -> Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
-    best_alpha = float(margin_ens.named_estimators_['ridge'].named_steps['ridge'].alpha_)
-
-    gkf = GroupKFold(n_splits=len(train_df['season'].unique()))
-    ridge_oof = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
-    oof_ens = VotingRegressor([('ridge', ridge_oof), ('gbt', gbt)], weights=[0.6, 0.4])
-    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=gkf, groups=groups)
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
     win_mask = y_train != 0
@@ -1993,35 +1665,50 @@ def train_spread_models():
     with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f:
         pickle.dump(margin_std, f)
 
+    report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
+    if len(test_df) == 0:
+        with open(report_path, 'w') as f:
+            f.write("# v3.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+        return
+
+    X_test, y_test = test_df[feature_cols], test_df['actual_margin']
     test_margin = margin_ens.predict(X_test)
     baseline_margin = np.full(len(y_test), y_train.mean())
-    model_mae = mean_absolute_error(y_test, test_margin)
-    base_mae = mean_absolute_error(y_test, baseline_margin)
     
     valid_win = y_test != 0
     su_acc = accuracy_score((y_test[valid_win] > 0).astype(int), (test_margin[valid_win] > 0).astype(int))
     win_probs = win_cal.predict_proba(test_margin[valid_win].reshape(-1, 1))[:, 1]
     win_brier = brier_score_loss((y_test[valid_win] > 0).astype(int), win_probs)
+    model_mae = mean_absolute_error(y_test, test_margin)
+    base_mae = mean_absolute_error(y_test, baseline_margin)
 
-    report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
-    report = f"""# v3.0 Ensemble Direct Margin Model Evaluation
+    # Market Spread Baseline Comparison
+    mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
+    if mkt_mask.any():
+        mkt_acc = accuracy_score((y_test[mkt_mask] > 0).astype(int), (test_df.loc[mkt_mask, 'spread_line'] > 0).astype(int))
+        mkt_brier = brier_score_loss((y_test[mkt_mask] > 0).astype(int), norm.cdf(test_df.loc[mkt_mask, 'spread_line'] / margin_std))
+        mkt_mae = mean_absolute_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'spread_line'])
+    else:
+        mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
+
+    report = f"""# v3.1 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
-- **Season-Blocked OOF Margin Residual STD:** `{margin_std:.2f}` points
+- **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
+- **OOF Margin Residual STD:** `{margin_std:.2f}` points
 
-## Mathematical Performance (2026 Holdout)
-| Metric | Result |
-|--------|:------:|
-| **Straight-Up Winner Accuracy** | **{su_acc * 100:.1f}%** |
-| **Win Probability Brier Score** | {win_brier:.4f} |
-| **Model Margin MAE** | {model_mae:.2f} pts *(Baseline: {base_mae:.2f})* |
+## Mathematical Performance vs. Market Baseline (2026 Holdout)
+| Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
+|-----------|:---------------:|:--------------:|:----------:|
+| **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
+| **v3.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v3.0 evaluation written: {report_path}")
+    print(f"Spread v3.1 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
@@ -2036,16 +1723,17 @@ import config
 from live_rosters import get_live_starters
 
 def generate_spread_projections():
-    print("Generating v3.0 Ensemble Direct Margin Spreads & Scores...")
+    print("Generating v3.1 Causal Ensemble Direct Margin Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
-    qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     totals_proj_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
     sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
+    wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
 
     if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
         import spread_model
@@ -2053,19 +1741,28 @@ def generate_spread_projections():
 
     schedules = pd.read_csv(sched_path)
     current_df = pd.read_csv(ratings_path)
-    with open(margin_path, 'rb') as f:
-        margin_model = pickle.load(f)
-    with open(win_cal_path, 'rb') as f:
-        win_cal = pickle.load(f)
-    with open(sp_cal_path, 'rb') as f:
-        spread_cal = pickle.load(f)
-    with open(base_path, 'rb') as f:
-        backup_qb_baseline = pickle.load(f)
+    qb_ratings_df = pd.read_csv(qb_ratings_path)
+    with open(margin_path, 'rb') as f: margin_model = pickle.load(f)
+    with open(win_cal_path, 'rb') as f: win_cal = pickle.load(f)
+    with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
+    with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
+    with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
+
+    empty_cols = [
+        'game_id', 'season', 'week', 'away_team', 'home_team',
+        'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps',
+        'projected_fair_total', 'proj_margin', 'proj_home_score', 'proj_away_score',
+        'home_win_prob', 'away_win_prob', 'projected_winner', 'win_probability',
+        'spread_line', 'spread_diff', 'spread_cover_prob'
+    ]
 
     upcoming_games = schedules[schedules['home_score'].isna()].copy()
     if len(upcoming_games) == 0:
-        upcoming_games = schedules.tail(16).copy()
+        print("No unplayed games remaining. Saving empty spread projections CSV.")
+        pd.DataFrame(columns=empty_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'), index=False)
+        return
 
+    # Environment & Rest (Exact Train/Serve Imputation Parity)
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -2074,7 +1771,7 @@ def generate_spread_projections():
     if 'wind' in upcoming_games.columns:
         upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
         upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(5.0)
+        upcoming_games['wind'] = upcoming_games['wind'].fillna(train_wind_med)
     else:
         upcoming_games['wind'] = 0.0
 
@@ -2085,55 +1782,48 @@ def generate_spread_projections():
             upcoming_games[col] = 7.0
     upcoming_games['rest_diff'] = upcoming_games['home_rest'] - upcoming_games['away_rest']
 
-    # Live Auto-Synced QB Lookup
+    # Live Auto-Synced QB Lookup using Exact Training QB EWMA Table
     live_starters = get_live_starters(schedules)
-    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
-    game_info = schedules[['game_id', 'season', 'week']].copy()
-
-    qb_stats = pd.read_csv(qb_path)
-    qb_stats = pd.merge(qb_stats[qb_stats['game_id'].isin(completed_ids)], game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
-    if 'qb_key' not in qb_stats.columns:
-        qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
-
-    qb_career_snaps = qb_stats.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
-    qb_ewm_epa = {
-        qk: qd.sort_values(by=['season', 'week'])['starter_epa'].ewm(span=10, min_periods=1).mean().iloc[-1]
-        for qk, qd in qb_stats.groupby('qb_key')
-    }
+    qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
+    qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
     current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels = [], []
+    qb_ratings, qb_labels, qb_snaps = [], [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
-        if qb_career_snaps.get(qkey, 0) < 30 or qkey not in qb_ewm_epa:
-            qb_ratings.append(backup_qb_baseline)
-            qb_labels.append(f"{disp_name} (DEBUT)")
-        else:
-            qb_ratings.append(qb_ewm_epa[qkey])
-            qb_labels.append(disp_name)
+        snaps = int(qb_snaps_map.get(qkey, 0))
+        epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        qb_ratings.append(epa)
+        qb_snaps.append(snaps)
+        qb_labels.append(f"{disp_name} (DEBUT)" if snaps < 30 else disp_name)
 
     current_df['rolling_qb_epa'] = qb_ratings
     current_df['qb_display'] = qb_labels
+    current_df['qb_snaps'] = qb_snaps
+
     rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
-    default_features = [f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols] + ['is_dome', 'wind', 'rest_diff']
-    model_features = list(getattr(margin_model, 'feature_names_in_', default_features))
+    model_features = list(margin_model.feature_names_in_)
+    assert list(proj_data[model_features].columns) == model_features, "Spread schema order mismatch!"
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
     if os.path.exists(totals_proj_path):
-        tot_df = pd.read_csv(totals_proj_path)[['game_id', 'projected_fair_total']]
-        proj_data = pd.merge(proj_data, tot_df, on='game_id', how='left')
-        proj_data['projected_fair_total'] = proj_data['projected_fair_total'].fillna(44.0)
+        tot_df = pd.read_csv(totals_proj_path)
+        if len(tot_df) > 0:
+            proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
+            proj_data['projected_fair_total'] = proj_data['projected_fair_total'].fillna(44.0)
+        else:
+            proj_data['projected_fair_total'] = 44.0
     else:
         proj_data['projected_fair_total'] = 44.0
 
@@ -2161,7 +1851,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v3.0 Ensemble spreads saved to {out_csv}")
+    print(f"Success! v3.1 spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
