@@ -6,12 +6,12 @@ from sklearn.linear_model import Ridge, RidgeCV, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import cross_val_predict
+from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_loss
 import config
 
 def train_spread_models():
-    print("Training v3.0 Ensemble Direct Margin Model (RidgeCV + GBT + Unbiased Win Prob)...")
+    print("Training v3.0 Ensemble Direct Margin Model (Season-Blocked CV)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -28,6 +28,7 @@ def train_spread_models():
 
     X_train, y_train = train_df[feature_cols], train_df['actual_margin']
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
+    groups = train_df['season'].values
 
     ridge_pipe = Pipeline([
         ('scaler', StandardScaler()),
@@ -41,14 +42,13 @@ def train_spread_models():
     margin_ens.fit(X_train, y_train)
 
     best_alpha = float(margin_ens.named_estimators_['ridge'].named_steps['ridge'].alpha_)
-    print(f" -> Margin Ensemble fitted (RidgeCV alpha={best_alpha} + GBT depth=3)")
 
-    ridge_oof_base = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
-    oof_ens = VotingRegressor([('ridge', ridge_oof_base), ('gbt', gbt)], weights=[0.6, 0.4])
-    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=5)
-    margin_std = float(np.std(y_train - oof_margin))
+    gkf = GroupKFold(n_splits=len(train_df['season'].unique()))
+    ridge_oof = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
+    oof_ens = VotingRegressor([('ridge', ridge_oof), ('gbt', gbt)], weights=[0.6, 0.4])
+    oof_margin = cross_val_predict(oof_ens, X_train, y_train, cv=gkf, groups=groups)
+    margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
-    # fit_intercept=False fixes the 49% winner bug (proj_margin >= 0 always yields >= 50% win prob)
     win_mask = y_train != 0
     win_cal = LogisticRegression(fit_intercept=False)
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
@@ -85,7 +85,7 @@ def train_spread_models():
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** 60% RidgeCV (`alpha={best_alpha}`) + 40% Regularized GBT (`max_depth=3`)
-- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
+- **Season-Blocked OOF Margin Residual STD:** `{margin_std:.2f}` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
