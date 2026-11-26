@@ -2,16 +2,16 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.11)* | **12–4** | 75.0% |
+| **All Outright Winners** *(Margin MAE: 8.28)* | **12–5** | 70.6% |
 | 💎 **Heavy Favs (70%+ Win Prob)** | **7–2** | 77.8% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
-| 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–5** | 50.0% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–1** | 80.0% |
+| 🐶 **Underdog Outright Flips** | **1–1** | 50.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–6** | 45.5% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–2** | 66.7% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–3** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.02)* | **7–5** | 58.3% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.83)* | **7–5** | 58.3% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **0–2** | 0.0% |
 | 🔥 **Strong Totals (56%–59%)** | **3–1** | 75.0% |
 | 👉 **Moderate Totals (53%–55%)** | **4–2** | 66.7% |
@@ -20,7 +20,7 @@
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 12 | 1 | **1–0** (100%) | 1–0 | 0–1 |
+| Week 12 | 2 | **1–1** (50%) | 1–1 | 0–1 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -28,6 +28,7 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 12 | CHI @ DET | CHI 21.2-28.1 DET | **CHI 39-35 DET** | ❌ 🐶DET | ❌ 💎DET +1.5 | ⚪ PASS |
 | Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
 | Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
@@ -43,4 +44,3 @@
 | Wk 11 | TB @ DET | TB 18.8-25.9 DET | **TB 21-31 DET** | ✅ DET | ✅ 🔥DET -3.5 | ❌ 👉U 48.5 |
 | Wk 11 | TEN @ DAL | TEN 19.8-24.9 DAL | **TEN 30-51 DAL** | ✅ DAL | ❌ 👉TEN +7.5 | ❌ 💎U 54.5 |
 | Wk 10 | LAC @ BAL | LAC 17.6-24.1 BAL | **LAC 23-20 BAL** | ❌ BAL | ❌ 👉BAL -4.5 | ✅ 🔥O 38.5 |
-| Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ 💎CIN -4.5 | ❌ 💎U 49.5 |

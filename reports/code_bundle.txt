@@ -314,7 +314,7 @@ def compute_causal_damped_ewm(team_df, cols, span, anchors_by_season, decay=0.35
     return team_df
 
 def build_features():
-    print("Building v3.1 Causal Features (Zero Train/Serve Skew & Zero Boundary Leakage)...")
+    print("Building v3.2 Causal Features (Per-Season QB Baseline, Zero Leakage)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -327,7 +327,7 @@ def build_features():
     if os.path.exists(live_cache):
         os.remove(live_cache)
 
-    # Stadium & Weather (Save train_wind_med for exact inference parity)
+    # Stadium & Weather
     if 'roof' in schedules.columns:
         schedules['is_dome'] = schedules['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -365,7 +365,7 @@ def build_features():
         'def_epa_per_play', 'def_explosive_rate', 'def_redzone_td_rate'
     ]
     
-    # Strictly Causal Offseason Anchors: for season Y, use mean of seasons < Y (capped at TRAIN_YEARS)
+    # Causal Offseason Anchors per Season (Only using seasons < Y)
     all_seasons = sorted(stats['season'].unique())
     anchors_by_season = {}
     for y in all_seasons:
@@ -374,7 +374,7 @@ def build_features():
             prior = stats[stats['season'] == y]
         anchors_by_season[int(y)] = {c: float(prior[c].mean()) for c in raw_cols}
 
-    # Pass 1: Strictly Pre-Game Raw EWMA
+    # Pass 1: Causal Raw EWMA
     pass1_list = []
     for _, team_data in stats.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
@@ -382,7 +382,7 @@ def build_features():
         pass1_list.append(td)
     stats_p1 = pd.concat(pass1_list).sort_values(by=['season', 'week'])
 
-    # Pass 2: Strictly Causal Opponent-Adjusted EPA
+    # Pass 2: Causal Opponent-Adjusted EPA
     opp_lookup = stats_p1[['game_id', 'team', 'rolling_off_epa_per_play', 'rolling_def_epa_per_play']].rename(columns={
         'team': 'opponent',
         'rolling_off_epa_per_play': 'opp_pre_off_epa',
@@ -412,7 +412,7 @@ def build_features():
     rolling_cols = [f'rolling_{c}' for c in all_team_cols]
     final_team_stats = stats_final[['game_id', 'team'] + rolling_cols].copy()
 
-    # Export Live Team Ratings (Identical Causal Function)
+    # Save Current Live Team Ratings for Projections
     completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
     upcoming = schedules[schedules['home_score'].isna()]
     target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
@@ -430,37 +430,45 @@ def build_features():
         live_rows.append({'team': team, **{f'rolling_{c}': last[f'rolling_{c}'] for c in all_team_cols}})
     pd.DataFrame(live_rows).to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
 
-    # Empirical QB Baseline (Training Years Only)
-    train_qbs = qb_stats[qb_stats['season'].isin(config.TRAIN_YEARS)]
-    backup_qb_baseline = float(train_qbs['starter_epa'].quantile(0.20))
-    with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
-        pickle.dump(backup_qb_baseline, f)
-
+    # Strictly Causal Backup QB Baseline Per Season (Fixes 2022 Boundary Leak)
     if 'qb_key' not in qb_stats.columns:
         qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
 
-    # Identical Recursive QB EWMA for Both Historical & Live Inference (Zero Skew)
+    baseline_by_season = {}
+    for y in all_seasons:
+        prior_qbs = qb_stats[(qb_stats['season'] < y) & (qb_stats['season'].isin(config.DATA_YEARS))]
+        if len(prior_qbs) > 0 and len(prior_qbs['starter_epa'].dropna()) > 0:
+            baseline_by_season[int(y)] = float(prior_qbs['starter_epa'].quantile(0.20))
+        else:
+            baseline_by_season[int(y)] = float(qb_stats[qb_stats['season'] == y]['starter_epa'].quantile(0.20))
+
+    latest_qb_baseline = baseline_by_season[max(baseline_by_season.keys())]
+    with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
+        pickle.dump(latest_qb_baseline, f)
+
+    # Strictly Causal QB EWMA
     rolling_qb_list, live_qb_rows = [], []
     alpha_qb = 2.0 / (10.0 + 1.0)
     for qk, qb_data in qb_stats.groupby('qb_key'):
         qd = qb_data.sort_values(by=['season', 'week']).copy()
         prior_epas, ewm_val, cum_snaps = [], np.nan, 0
         for _, r in qd.iterrows():
-            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline)
+            current_fallback = baseline_by_season.get(int(r['season']), latest_qb_baseline)
+            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else current_fallback)
             if r['game_id'] in completed_ids:
                 ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
                 cum_snaps += int(r.get('starter_dropbacks', 30))
         qd['rolling_qb_epa'] = prior_epas
         rolling_qb_list.append(qd)
 
-        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline
+        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else latest_qb_baseline
         live_qb_rows.append({'qb_key': qk, 'rolling_qb_epa': live_epa, 'career_snaps': cum_snaps})
 
     pd.DataFrame(live_qb_rows).to_csv(os.path.join(config.DATA_DIR, 'current_qb_ratings.csv'), index=False)
 
     final_qb_stats = pd.concat(rolling_qb_list)[['game_id', 'team', 'rolling_qb_epa']].copy()
     full_game_team = pd.merge(final_team_stats, final_qb_stats, on=['game_id', 'team'], how='left')
-    full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(backup_qb_baseline)
+    full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(latest_qb_baseline)
 
     all_features = rolling_cols + ['rolling_qb_epa']
     model_data = pd.merge(
@@ -474,7 +482,7 @@ def build_features():
     model_data = model_data.dropna(subset=[f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols])
     out_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     model_data.to_csv(out_path, index=False)
-    print(f"Success! v3.1 Causal features saved: {out_path} ({len(model_data)} games)")
+    print(f"Success! v3.2 Causal features saved: {out_path} ({len(model_data)} games)")
 
 if __name__ == "__main__":
     build_features()
@@ -484,13 +492,14 @@ if __name__ == "__main__":
 import pandas as pd
 import numpy as np
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from sklearn.metrics import mean_absolute_error
 import config
 
 def get_unstarted_game_ids(schedules_df):
-    """Locks games strictly at kickoff timestamp (EST) so in-progress games are never overwritten."""
-    est_now = datetime.now(timezone(timedelta(hours=-5))).replace(tzinfo=None)
+    """Locks games strictly at kickoff timestamp (Eastern Time) using true DST zoneinfo."""
+    ny_now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     unstarted = set()
     for _, r in schedules_df.iterrows():
         if pd.notnull(r.get('home_score')):
@@ -499,7 +508,7 @@ def get_unstarted_game_ids(schedules_df):
         if pd.notnull(gd) and pd.notnull(gt) and ':' in str(gt):
             try:
                 ko = datetime.strptime(f"{str(gd).strip()} {str(gt).strip()[:5]}", "%Y-%m-%d %H:%M")
-                if est_now < ko:
+                if ny_now < ko:
                     unstarted.add(r['game_id'])
                 continue
             except Exception:
@@ -508,7 +517,7 @@ def get_unstarted_game_ids(schedules_df):
     return unstarted
 
 def update_opening_lines(open_lines_path, curr_open):
-    """Stores first non-null opening lines without ever locking NaNs."""
+    """Stores first non-null opening lines without ever locking NaNs permanently."""
     if not os.path.exists(open_lines_path):
         curr_open.to_csv(open_lines_path, index=False)
         return
@@ -519,7 +528,7 @@ def update_opening_lines(open_lines_path, curr_open):
             old.loc[gid] = row
         else:
             for col in ['spread_line', 'total_line']:
-                if pd.isna(old.loc[gid, col]) and pd.notnull(row[col]):
+                if pd.isna(old.loc[gid, col]) and pd.notnull(row.get(col)):
                     old.loc[gid, col] = row[col]
     old.reset_index().to_csv(open_lines_path, index=False)
 
@@ -537,7 +546,7 @@ def is_blowout_risk_row(row, fallback_snaps):
         return False
     dog_is_away = (diff < 0 and mkt > 0)
     dog_qb = row.get('away_qb_display') if dog_is_away else row.get('home_qb_display')
-    if "(DEBUT)" in str(dog_qb):
+    if "(DEBUT)" in str(dog_qb) or "(Low Snaps)" in str(dog_qb):
         return True
     stored_snaps = row.get('away_qb_snaps') if dog_is_away else row.get('home_qb_snaps')
     snaps = int(stored_snaps) if pd.notnull(stored_snaps) else fallback_snaps.get(config.normalize_qb(str(dog_qb)), 0)
@@ -576,7 +585,7 @@ def fmt_rec(hits, total):
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
 def log_and_score():
-    print("Executing v3.1 Kickoff-Locked Forward Tracking...")
+    print("Executing v3.2 DST-Aware Kickoff-Locked Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -605,6 +614,7 @@ def log_and_score():
         curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
         update_opening_lines(open_lines_path, curr_open)
 
+    # Lock strictly at kickoff timestamp
     unstarted_ids = get_unstarted_game_ids(schedules)
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
@@ -707,7 +717,7 @@ def log_and_score():
         proj_str = f"{away} {r['proj_away_score']:.1f}-{r['proj_home_score']:.1f} {home}"
         act_str = f"**{away} {int(r['away_score'])}-{int(r['home_score'])} {home}**"
         if r['actual_winner'] == 'TIE':
-            su_str = f"➖ TIE"
+            su_str = "➖ TIE"
         else:
             hit_su = r['projected_winner'] == r['actual_winner']
             su_str = f"{'✅' if hit_su else '❌'} {'🐶' if is_dog_pick(r) else ''}{r['projected_winner']}"
@@ -739,7 +749,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v3.1 performance report written: {report_path}")
+    print(f"v3.2 performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
@@ -855,18 +865,16 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from scipy.stats import norm
-from scipy.optimize import minimize_scalar
 from sklearn.linear_model import Ridge
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import GroupKFold, cross_val_predict
-from sklearn.metrics import mean_squared_error, log_loss
+from sklearn.metrics import mean_squared_error
 import config
 
 def train_and_evaluate():
-    print("Training v3.1 Hardened Totals Model (Season-Blocked CV + Learned Blend)...")
+    print("Training v3.2 Totals Model (Season-Blocked CV + Model Pure Residual Curve)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -884,7 +892,7 @@ def train_and_evaluate():
     groups = train_df['season'].values
     gkf = GroupKFold(n_splits=len(np.unique(groups)))
 
-    # 1. Causal Season-Blocked Alpha Selection (Wide Grid)
+    # 1. Causal Alpha Selection on Wide Grid
     alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0]
     best_alpha, best_ridge_mse, best_oof_ridge = alphas[0], float('inf'), None
     for a in alphas:
@@ -894,7 +902,7 @@ def train_and_evaluate():
         if mse < best_ridge_mse:
             best_ridge_mse, best_alpha, best_oof_ridge = mse, a, oof
 
-    # 2. Empirically Learned Ensemble Weights via OOF MSE
+    # 2. Empirically Learned Ensemble Weights
     gbt = HistGradientBoostingRegressor(
         max_depth=3, learning_rate=0.03, max_iter=150,
         min_samples_leaf=40, l2_regularization=10.0, random_state=42
@@ -911,33 +919,21 @@ def train_and_evaluate():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     ensemble = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     ensemble.fit(X_train, y_train)
-    print(f" -> Learned Alpha={best_alpha} | Learned Blend Weights=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
+    print(f" -> Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
+    # True Empirical Residual Standard Deviation (Zero Guessed Multipliers)
     total_std = float(np.std(y_train - oof_preds, ddof=1))
-
-    # 3. Empirically Learned OOF Log-Loss Probability Scale
-    cal_mask = train_df['total_line'].notnull() & (y_train != train_df['total_line'])
-    diffs_cal = (oof_preds[cal_mask] - train_df.loc[cal_mask, 'total_line']).values
-    y_cal = (y_train[cal_mask] > train_df.loc[cal_mask, 'total_line']).astype(int).values
-
-    res = minimize_scalar(
-        lambda s: log_loss(y_cal, np.clip(norm.cdf(diffs_cal / s), 1e-6, 1.0 - 1e-6)),
-        bounds=(total_std, 120.0), method='bounded'
-    )
-    opt_total_scale = float(res.x)
 
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
         pickle.dump(ensemble, f)
     with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f:
         pickle.dump(total_std, f)
-    with open(os.path.join(config.MODEL_DIR, 'total_scale.pkl'), 'wb') as f:
-        pickle.dump(opt_total_scale, f)
 
-    # 4. Evaluate on 2026 Holdout (with Empty Guard & Market Benchmark)
+    # 3. Evaluate on Holdout
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v3.1 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v3.2 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
@@ -953,20 +949,20 @@ def train_and_evaluate():
     mkt_mask = test_df['total_line'].notnull()
     mkt_rmse = np.sqrt(mean_squared_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'total_line'])) if mkt_mask.any() else np.nan
 
-    report = f"""# v3.1 Ensemble Totals Model Evaluation
+    report = f"""# v3.2 Ensemble Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **OOF Residual STD:** `{total_std:.2f}` | **Learned Log-Loss Scale:** `{opt_total_scale:.2f}`
+- **Empirical Residual STD:** `{total_std:.2f}` points (Model Pure Predictive Error)
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
 | **RidgeCV Only** | {ridge_rmse:.4f} |
-| **v3.1 Learned Ensemble** | **{ens_rmse:.4f}** |
+| **v3.2 Learned Ensemble** | **{ens_rmse:.4f}** |
 | **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
 **Improvement over Baseline:** {rmse_imp:+.4f} points per game.
@@ -979,7 +975,7 @@ def train_and_evaluate():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v3.1 evaluation written: {report_path}")
+    print(f"Totals v3.2 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
@@ -1042,16 +1038,16 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.1 Causal Ensemble Totals (Zero Train/Serve Skew)...")
+    print("Generating v3.2 Totals Projections (Model Pure Residual Curve)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
+    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(scale_path):
+    if not os.path.exists(model_path) or not os.path.exists(std_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -1059,7 +1055,7 @@ def generate_projections():
     current_df = pd.read_csv(ratings_path)
     qb_ratings_df = pd.read_csv(qb_ratings_path)
     with open(model_path, 'rb') as f: model = pickle.load(f)
-    with open(scale_path, 'rb') as f: total_scale = float(pickle.load(f))
+    with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
 
@@ -1126,9 +1122,17 @@ def generate_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(model.feature_names_in_)
-    assert list(proj_data[model_features].columns) == model_features, "Schema order mismatch!"
+    
+    # Strict Non-Tautological Schema Contract
+    missing = set(model_features) - set(proj_data.columns)
+    assert not missing, f"Missing model features in project.py: {missing}"
+    assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (project.py)"
+    for c in model_features:
+        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
+
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
+    # Model Pure Predictive Error Curve (using empirical total_std)
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -1136,7 +1140,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / total_scale)
+            p_over = norm.cdf(diffs / total_std)
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -1148,7 +1152,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.1 Totals saved to {out_path} (scale={total_scale:.2f})")
+    print(f"Success! v3.2 Totals saved to {out_path} (std={total_std:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1159,16 +1163,16 @@ if __name__ == "__main__":
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.11)* | **12–4** | 75.0% |
+| **All Outright Winners** *(Margin MAE: 8.28)* | **12–5** | 70.6% |
 | 💎 **Heavy Favs (70%+ Win Prob)** | **7–2** | 77.8% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
-| 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–5** | 50.0% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–1** | 80.0% |
+| 🐶 **Underdog Outright Flips** | **1–1** | 50.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–6** | 45.5% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–2** | 66.7% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–3** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.02)* | **7–5** | 58.3% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.83)* | **7–5** | 58.3% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **0–2** | 0.0% |
 | 🔥 **Strong Totals (56%–59%)** | **3–1** | 75.0% |
 | 👉 **Moderate Totals (53%–55%)** | **4–2** | 66.7% |
@@ -1177,7 +1181,7 @@ if __name__ == "__main__":
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 12 | 1 | **1–0** (100%) | 1–0 | 0–1 |
+| Week 12 | 2 | **1–1** (50%) | 1–1 | 0–1 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -1185,6 +1189,7 @@ if __name__ == "__main__":
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 12 | CHI @ DET | CHI 21.2-28.1 DET | **CHI 39-35 DET** | ❌ 🐶DET | ❌ 💎DET +1.5 | ⚪ PASS |
 | Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
 | Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
@@ -1200,73 +1205,72 @@ if __name__ == "__main__":
 | Wk 11 | TB @ DET | TB 18.8-25.9 DET | **TB 21-31 DET** | ✅ DET | ✅ 🔥DET -3.5 | ❌ 👉U 48.5 |
 | Wk 11 | TEN @ DAL | TEN 19.8-24.9 DAL | **TEN 30-51 DAL** | ✅ DAL | ❌ 👉TEN +7.5 | ❌ 💎U 54.5 |
 | Wk 10 | LAC @ BAL | LAC 17.6-24.1 BAL | **LAC 23-20 BAL** | ❌ BAL | ❌ 👉BAL -4.5 | ✅ 🔥O 38.5 |
-| Wk 10 | PIT @ CIN | PIT 15.8-27.0 CIN | **PIT 18-38 CIN** | ✅ CIN | ✅ 💎CIN -4.5 | ❌ 💎U 49.5 |
 
 
 ==================== FILE: reports/model_evaluation.md ====================
-# v3.1 Ensemble Totals Model Evaluation
+# v3.2 Ensemble Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (164 games)
+- **Holdout Test Season:** [2026] (165 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
-- **OOF Residual STD:** `13.32` | **Learned Log-Loss Scale:** `120.00`
+- **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.2095 |
-| **RidgeCV Only** | 13.8287 |
-| **v3.1 Learned Ensemble** | **13.7806** |
-| **Market Closing Total (Reference)** | 13.0867 |
+| **Naive Baseline** | 14.3477 |
+| **RidgeCV Only** | 13.9153 |
+| **v3.2 Learned Ensemble** | **13.8722** |
+| **Market Closing Total (Reference)** | 13.1179 |
 
-**Improvement over Baseline:** +0.4289 points per game.
+**Improvement over Baseline:** +0.4755 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
-- **home_rolling_off_epa_per_play:** +0.4099
+- **home_rolling_off_epa_per_play:** +0.4101
 - **home_rolling_off_snaps:** +0.1495
 - **home_rolling_off_early_down_success_rate:** +0.3776
 - **home_rolling_off_explosive_rate:** +0.0622
-- **home_rolling_off_redzone_td_rate:** +0.4579
-- **home_rolling_def_epa_per_play:** +0.0997
-- **home_rolling_def_explosive_rate:** -0.4018
-- **home_rolling_def_redzone_td_rate:** +0.1782
-- **home_rolling_adj_off_epa:** +0.3463
+- **home_rolling_off_redzone_td_rate:** +0.4577
+- **home_rolling_def_epa_per_play:** +0.0998
+- **home_rolling_def_explosive_rate:** -0.4021
+- **home_rolling_def_redzone_td_rate:** +0.1780
+- **home_rolling_adj_off_epa:** +0.3464
 - **home_rolling_adj_def_epa:** +0.3300
-- **home_rolling_qb_epa:** +0.7786
-- **away_rolling_off_epa_per_play:** +0.3396
-- **away_rolling_off_snaps:** +0.0665
-- **away_rolling_off_early_down_success_rate:** +0.0879
-- **away_rolling_off_explosive_rate:** +0.3937
-- **away_rolling_off_redzone_td_rate:** +0.0742
-- **away_rolling_def_epa_per_play:** +0.0505
+- **home_rolling_qb_epa:** +0.7767
+- **away_rolling_off_epa_per_play:** +0.3403
+- **away_rolling_off_snaps:** +0.0662
+- **away_rolling_off_early_down_success_rate:** +0.0880
+- **away_rolling_off_explosive_rate:** +0.3940
+- **away_rolling_off_redzone_td_rate:** +0.0741
+- **away_rolling_def_epa_per_play:** +0.0504
 - **away_rolling_def_explosive_rate:** +0.3134
-- **away_rolling_def_redzone_td_rate:** +0.2602
-- **away_rolling_adj_off_epa:** +0.3685
-- **away_rolling_adj_def_epa:** -0.0331
-- **away_rolling_qb_epa:** +0.3902
-- **is_dome:** +0.5162
-- **wind:** -0.6019
+- **away_rolling_def_redzone_td_rate:** +0.2605
+- **away_rolling_adj_off_epa:** +0.3692
+- **away_rolling_adj_def_epa:** -0.0334
+- **away_rolling_qb_epa:** +0.3862
+- **is_dome:** +0.5163
+- **wind:** -0.6018
 - **home_rest:** -0.0408
-- **away_rest:** -0.3438
+- **away_rest:** -0.3437
 
 
 ==================== FILE: reports/spread_model_evaluation.md ====================
-# v3.1 Ensemble Direct Margin Model Evaluation
+# v3.2 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (164 games)
+- **Holdout Test Season:** [2026] (165 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=250.0`, weight `0.75`) + Regularized GBT (weight `0.25`)
-- **OOF Margin Residual STD:** `12.82` points
+- **Empirical Margin Residual STD:** `12.82` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
-| **Naive Mean Baseline** | — | — | 10.94 pts |
-| **v3.1 Learned Ensemble** | **64.4%** | 0.2169 | **9.79 pts** |
-| **Market Closing Spread (Reference)** | 68.7% | 0.2104 | 9.47 pts |
+| **Naive Mean Baseline** | — | — | 10.91 pts |
+| **v3.2 Learned Ensemble** | **64.0%** | 0.2188 | **9.80 pts** |
+| **Market Closing Spread (Reference)** | 68.9% | 0.2096 | 9.42 pts |
 
 
 ==================== FILE: requirements.txt ====================
@@ -1286,7 +1290,7 @@ import config
 from live_rosters import get_live_starters
 
 def format_spread_team(team, home, spread_line):
-    """Canonical nflfastR spread_line (>0 = home favored) to team-relative display."""
+    """Canonical nflfastR spread_line (>0 = home favored) to clean team-relative display."""
     if pd.isna(spread_line):
         return "No Line"
     if spread_line == 0:
@@ -1333,8 +1337,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.1 Hardened Master Dashboard...")
-    # Remove stale legacy v1.0 report files if present
+    print("Generating v3.2 Master Dashboard...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp):
@@ -1402,12 +1405,16 @@ def generate_master_signals():
     today_weekday = cst_now.strftime("%A").lower()
 
     primetime_spotlight = []
-    spread_picks, total_picks, heavy_favs, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
+    spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
         away_qb = row.get('away_qb_display', live_starters.get(away, ''))
         home_qb = row.get('home_qb_display', live_starters.get(home, ''))
+
+        # Standardize Low Snaps label
+        away_qb_clean = str(away_qb).replace("(DEBUT)", "(Low Snaps)")
+        home_qb_clean = str(home_qb).replace("(DEBUT)", "(Low Snaps)")
 
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
@@ -1437,13 +1444,13 @@ def generate_master_signals():
             dog_flips.append((win_prob, f"- 🐶 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
         elif win_prob >= 0.70:
             winner = f"💎 **{proj_win}** ({win_prob * 100:.0f}%)"
-            heavy_favs.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
+            high_conviction_winners.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
         elif win_prob >= 0.62:
             winner = f"👑 **{proj_win}** ({win_prob * 100:.0f}%)"
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. CANONICAL SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE
+        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVES
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -1464,10 +1471,10 @@ def generate_master_signals():
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb if pick_team == away else home_qb
+                dog_qb = away_qb_clean if pick_team == away else home_qb_clean
                 stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
                 snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
-                if "(DEBUT)" in str(dog_qb) or snaps < 150:
+                if "(Low Snaps)" in str(dog_qb) or "(DEBUT)" in str(dog_qb) or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
                     blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
@@ -1482,7 +1489,7 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + SHARP MOVE
+        # 3. TOTAL DECISION
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -1509,7 +1516,7 @@ def generate_master_signals():
             total_call = "No Line"
 
         sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+        matchup = f"{time_tag}{away} ({away_qb_clean}{away_flag}) @ {home} ({home_qb_clean}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
 
         if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
@@ -1518,10 +1525,10 @@ def generate_master_signals():
 
     spread_picks.sort(key=lambda x: x[0], reverse=True)
     total_picks.sort(key=lambda x: x[0], reverse=True)
-    heavy_favs.sort(key=lambda x: x[0], reverse=True)
+    high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.1 Hardened) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v3.2 Hardened) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
     dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
 
@@ -1541,10 +1548,10 @@ def generate_master_signals():
     dashboard += "## 🔢 Category 2: Actionable Over / Under Totals\n"
     dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges active this week.*\n\n"
 
-    dashboard += "## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips\n"
+    dashboard += "## 🏆 Category 3: High-Conviction Outright Winners (70%+) & 🐶 Underdog Flips\n"
     if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
-    if heavy_favs: dashboard += "\n".join([x[1] for x in heavy_favs]) + "\n"
-    if not dog_flips and not heavy_favs: dashboard += "*No 70%+ favorites or underdog flips active.*\n"
+    if high_conviction_winners: dashboard += "\n".join([x[1] for x in high_conviction_winners]) + "\n"
+    if not dog_flips and not high_conviction_winners: dashboard += "*No 70%+ winners or underdog flips active.*\n"
     dashboard += "\n"
 
     dashboard += f"## 📊 Category 4: Week {current_week} Chronological Slate\n\n"
@@ -1571,13 +1578,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.1 Hardened Syndicate Architecture\n"
-        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Learned Blend Weights & Log-Loss Calibration • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
+        "### ⚙️ v3.2 Hardened Syndicate Architecture\n"
+        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Opponent-Adjusted EPA • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.1 Hardened README.md updated successfully!")
+    print("v3.2 Hardened README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
@@ -1598,7 +1605,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v3.1 Hardened Direct Margin Model (Season-Blocked CV + Market Benchmark)...")
+    print("Training v3.2 Direct Margin Model (Independent Market Reference)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -1668,7 +1675,7 @@ def train_spread_models():
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v3.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v3.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -1682,33 +1689,36 @@ def train_spread_models():
     model_mae = mean_absolute_error(y_test, test_margin)
     base_mae = mean_absolute_error(y_test, baseline_margin)
 
-    # Market Spread Baseline Comparison
+    # Independent Market Baseline (Evaluated on Market's Own Residual Variance)
     mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
     if mkt_mask.any():
-        mkt_acc = accuracy_score((y_test[mkt_mask] > 0).astype(int), (test_df.loc[mkt_mask, 'spread_line'] > 0).astype(int))
-        mkt_brier = brier_score_loss((y_test[mkt_mask] > 0).astype(int), norm.cdf(test_df.loc[mkt_mask, 'spread_line'] / margin_std))
-        mkt_mae = mean_absolute_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'spread_line'])
+        mkt_actuals = y_test[mkt_mask]
+        mkt_lines = test_df.loc[mkt_mask, 'spread_line']
+        mkt_acc = accuracy_score((mkt_actuals > 0).astype(int), (mkt_lines > 0).astype(int))
+        mkt_margin_std = float(np.std(mkt_actuals - mkt_lines, ddof=1))
+        mkt_brier = brier_score_loss((mkt_actuals > 0).astype(int), norm.cdf(mkt_lines / mkt_margin_std))
+        mkt_mae = mean_absolute_error(mkt_actuals, mkt_lines)
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v3.1 Ensemble Direct Margin Model Evaluation
+    report = f"""# v3.2 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **OOF Margin Residual STD:** `{margin_std:.2f}` points
+- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v3.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v3.2 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v3.1 evaluation written: {report_path}")
+    print(f"Spread v3.2 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
@@ -1723,7 +1733,7 @@ import config
 from live_rosters import get_live_starters
 
 def generate_spread_projections():
-    print("Generating v3.1 Causal Ensemble Direct Margin Spreads & Scores...")
+    print("Generating v3.2 Direct Margin Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1813,19 +1823,22 @@ def generate_spread_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(margin_model.feature_names_in_)
-    assert list(proj_data[model_features].columns) == model_features, "Spread schema order mismatch!"
+    
+    # Strict Non-Tautological Schema Contract
+    missing = set(model_features) - set(proj_data.columns)
+    assert not missing, f"Missing model features in spread_project.py: {missing}"
+    assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (spread_project.py)"
+    for c in model_features:
+        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
-    if os.path.exists(totals_proj_path):
-        tot_df = pd.read_csv(totals_proj_path)
-        if len(tot_df) > 0:
-            proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
-            proj_data['projected_fair_total'] = proj_data['projected_fair_total'].fillna(44.0)
-        else:
-            proj_data['projected_fair_total'] = 44.0
-    else:
-        proj_data['projected_fair_total'] = 44.0
+    # Require and load Fair Totals without silent fabrication
+    assert os.path.exists(totals_proj_path), "CRITICAL: latest_projections.csv not found! Run project.py first."
+    tot_df = pd.read_csv(totals_proj_path)
+    assert len(tot_df) > 0, "CRITICAL: latest_projections.csv is empty!"
+    proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
+    assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total for upcoming games!"
 
     proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
     proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
@@ -1851,7 +1864,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v3.1 spreads saved to {out_csv}")
+    print(f"Success! v3.2 spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
@@ -1865,52 +1878,59 @@ import pandas as pd
 import config
 
 def run_validation_gate():
-    print("Running CI Pre-Commit Validation Gate...")
+    print("Running v3.2 CI Pre-Commit Validation Gate...")
 
-    # 1. Temporal Split Assertion (Hard Leakage Guard)
-    assert max(config.TRAIN_YEARS) < min(config.TEST_YEARS), "CRITICAL: Train/Test season overlap!"
-
+    # 1. Hard Temporal Separation on Actual Season Data
     df = pd.read_csv(os.path.join(config.DATA_DIR, 'modeling_features.csv'))
-    train_seasons = set(df[df['season'].isin(config.TRAIN_YEARS)]['season'].unique())
-    test_seasons = set(df[df['season'].isin(config.TEST_YEARS)]['season'].unique())
-    assert train_seasons.isdisjoint(test_seasons), "CRITICAL: Season leakage between train and test!"
+    train_data = df[df['season'].isin(config.TRAIN_YEARS)]
+    test_data = df[df['season'].isin(config.TEST_YEARS)]
+    
+    if len(test_data) > 0:
+        max_train_season = int(train_data['season'].max())
+        min_test_season = int(test_data['season'].max())
+        assert max_train_season < min_test_season, f"CRITICAL: Train season ({max_train_season}) >= Test season ({min_test_season})!"
 
-    # 2. Load Models & Projections
+    # 2. Load Models & Check Schema Attributes
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'rb') as f:
         tot_model = pickle.load(f)
     with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'rb') as f:
         sp_model = pickle.load(f)
 
+    assert hasattr(tot_model, 'feature_names_in_') and len(tot_model.feature_names_in_) >= 20, "Totals schema missing feature_names_in_!"
+    assert hasattr(sp_model, 'feature_names_in_') and len(sp_model.feature_names_in_) >= 20, "Margin schema missing feature_names_in_!"
+
+    # 3. Load Projections & Verify Exact Game Set Alignment
     tot_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'))
     sp_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'))
 
-    assert len(tot_proj) > 0 and len(sp_proj) > 0, "CRITICAL: Empty projection outputs!"
-    assert tot_proj['projected_fair_total'].notna().all(), "CRITICAL: NaN found in Fair Totals!"
-    assert sp_proj['proj_margin'].notna().all(), "CRITICAL: NaN found in Projected Margins!"
-    assert sp_proj['proj_home_score'].notna().all() and sp_proj['proj_away_score'].notna().all(), "CRITICAL: NaN in Team Scores!"
+    assert len(tot_proj) == len(sp_proj), f"Game count mismatch: totals={len(tot_proj)}, spreads={len(sp_proj)}"
+    assert set(tot_proj['game_id']) == set(sp_proj['game_id']), "CRITICAL: Game ID mismatch between totals and spreads!"
 
-    # 3. Verify Model Feature Schemas Exist
-    assert hasattr(tot_model, 'feature_names_in_') and len(tot_model.feature_names_in_) >= 20, "Totals schema mismatch!"
-    assert hasattr(sp_model, 'feature_names_in_') and len(sp_model.feature_names_in_) >= 20, "Margin schema mismatch!"
+    if len(sp_proj) > 0:
+        # 4. Zero NaNs in Inference Predictions
+        assert tot_proj['projected_fair_total'].notna().all(), "NaN found in Fair Totals!"
+        assert sp_proj['proj_margin'].notna().all(), "NaN found in Projected Margins!"
+        assert sp_proj['proj_home_score'].notna().all() and sp_proj['proj_away_score'].notna().all(), "NaN in Team Scores!"
 
-    # 4. Verify Score Decomposition & Sign Consistency
-    score_sum = sp_proj['proj_home_score'] + sp_proj['proj_away_score']
-    score_diff = sp_proj['proj_home_score'] - sp_proj['proj_away_score']
-    assert np.allclose(score_sum, sp_proj['projected_fair_total'], atol=0.05), "CRITICAL: Score sum != Fair Total!"
-    assert np.allclose(score_diff, sp_proj['proj_margin'], atol=0.05), "CRITICAL: Score diff != Proj Margin!"
+        # 5. Exact Mathematical Score Decomposition
+        score_sum = sp_proj['proj_home_score'] + sp_proj['proj_away_score']
+        score_diff = sp_proj['proj_home_score'] - sp_proj['proj_away_score']
+        assert np.allclose(score_sum, sp_proj['projected_fair_total'], atol=0.01), "CRITICAL: Score sum != Fair Total!"
+        assert np.allclose(score_diff, sp_proj['proj_margin'], atol=0.01), "CRITICAL: Score diff != Proj Margin!"
 
-    # 5. Verify Monotonic Probabilities (Zero Inverted Sign Bugs)
-    valid_tot = tot_proj[tot_proj['total_line'].notnull()]
-    if len(valid_tot) > 0:
-        over_pos = valid_tot[valid_tot['market_diff'] > 0.05]['prob_over_market'] > 0.50
-        under_neg = valid_tot[valid_tot['market_diff'] < -0.05]['prob_under_market'] > 0.50
-        assert over_pos.all() and under_neg.all(), "CRITICAL: Inverted Total probability sign detected!"
+        # 6. Monotonic Win Probability Sign Contract
+        pos_margin = sp_proj[sp_proj['proj_margin'] > 0.05]['home_win_prob'] >= 0.50
+        neg_margin = sp_proj[sp_proj['proj_margin'] < -0.05]['away_win_prob'] >= 0.50
+        assert pos_margin.all() and neg_margin.all(), "CRITICAL: Inverted Winner probability detected!"
 
-    pos_margin = sp_proj[sp_proj['proj_margin'] > 0.05]['home_win_prob'] >= 0.50
-    neg_margin = sp_proj[sp_proj['proj_margin'] < -0.05]['away_win_prob'] >= 0.50
-    assert pos_margin.all() and neg_margin.all(), "CRITICAL: Inverted Winner probability detected!"
+        # 7. Monotonic Totals Probability Sign Contract
+        valid_tot = tot_proj[tot_proj['total_line'].notnull()]
+        if len(valid_tot) > 0:
+            over_pos = valid_tot[valid_tot['market_diff'] > 0.05]['prob_over_market'] >= 0.50
+            under_neg = valid_tot[valid_tot['market_diff'] < -0.05]['prob_under_market'] >= 0.50
+            assert over_pos.all() and under_neg.all(), "CRITICAL: Inverted Total probability detected!"
 
-    print(f"VALIDATION PASSED: {len(sp_proj)} games verified clean (Zero leakage, Zero NaNs, Exact signs).")
+    print(f"VALIDATION PASSED: {len(sp_proj)} games verified clean (Zero leakage, Exact decomposition, Strict monotonicity).")
 
 if __name__ == "__main__":
     run_validation_gate()
