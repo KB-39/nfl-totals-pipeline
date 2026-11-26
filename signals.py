@@ -5,6 +5,16 @@ from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
 
+def format_spread_team(team, home, spread_line):
+    """Canonical nflfastR spread_line (>0 = home favored) to team-relative display."""
+    if pd.isna(spread_line):
+        return "No Line"
+    if spread_line == 0:
+        return f"{team} PK"
+    if team == home:
+        return f"{team} {-spread_line:+.1f}"
+    return f"{team} {spread_line:+.1f}"
+
 def format_kickoff_cst(weekday, gametime):
     day_map = {'sunday': 'Sun', 'monday': 'Mon', 'tuesday': 'Tue', 'wednesday': 'Wed', 'thursday': 'Thu', 'friday': 'Fri', 'saturday': 'Sat'}
     day_str = day_map.get(str(weekday).strip().lower(), '') if pd.notnull(weekday) else ''
@@ -43,24 +53,32 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.0 Master Dashboard (Ensemble + Live QBs + Sharp Move Alerts)...")
+    print("Generating v3.1 Hardened Master Dashboard...")
+    # Remove stale legacy v1.0 report files if present
+    for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
+        lp = os.path.join(config.REPORTS_DIR, legacy)
+        if os.path.exists(lp):
+            os.remove(lp)
+
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    qb_stats_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
+    qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     
     totals_df = pd.read_csv(totals_path)
     spreads_df = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
     live_starters = get_live_starters(schedules)
 
-    qb_career_snaps = {}
-    if os.path.exists(qb_stats_path):
+    if len(spreads_df) == 0 or len(totals_df) == 0:
+        print("Offseason / no upcoming games. Skipping dashboard build.")
+        return
+
+    qb_snaps_map = {}
+    if os.path.exists(qb_ratings_path):
         try:
-            qbs = pd.read_csv(qb_stats_path)
-            if 'qb_key' not in qbs.columns:
-                qbs['qb_key'] = qbs['starter_qb'].apply(config.normalize_qb)
-            qb_career_snaps = qbs.groupby('qb_key')['starter_dropbacks'].sum().to_dict()
+            qbr = pd.read_csv(qb_ratings_path)
+            qb_snaps_map = dict(zip(qbr['qb_key'], qbr['career_snaps']))
         except Exception:
             pass
 
@@ -115,7 +133,6 @@ def generate_master_signals():
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
         neutral_badge = " 🌍" if is_neutral else ""
 
-        # Compare Live Sleeper QB vs Schedule QB
         sched_away = config.normalize_qb(str(row.get('away_qb_name', '')))
         sched_home = config.normalize_qb(str(row.get('home_qb_name', '')))
         away_flag, home_flag = "", ""
@@ -146,30 +163,30 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE CHECK
+        # 2. CANONICAL SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
-            mkt_home = f"{home} -{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{home} +{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{home} PK")
-            mkt_away = f"{away} +{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{away} -{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{away} PK")
+            pick_team = home if diff >= 0 else away
+            pick_str = format_spread_team(pick_team, home, mkt_margin)
+            mkt_home = format_spread_team(home, home, mkt_margin)
 
             sp_move = ""
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
-                open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 2.0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
+                open_str = format_spread_team(pick_team, home, open_s).replace(f"{pick_team} ", "")
                 sp_move = f" *(was {open_str})*"
                 if abs(mkt_margin - open_s) >= 2.5:
                     is_sharp_move = True
                     sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Spread swung `{abs(mkt_margin - open_s):.1f} pts` (currently `{mkt_home}`)")
 
             abs_diff = abs(diff)
-            pick_str = mkt_home if diff >= 2.0 else mkt_away
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
-            dog_team = away if (diff < 0 and mkt_margin > 0) else home
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb if dog_team == away else home_qb
-                snaps = qb_career_snaps.get(config.normalize_qb(dog_qb), 0)
+                dog_qb = away_qb if pick_team == away else home_qb
+                stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
+                snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
                 if "(DEBUT)" in str(dog_qb) or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
@@ -185,7 +202,7 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + SHARP MOVE CHECK
+        # 3. TOTAL DECISION + SHARP MOVE
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -224,7 +241,7 @@ def generate_master_signals():
     heavy_favs.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v3.1 Hardened) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
     dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
 
@@ -274,13 +291,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.0 Syndicate Architecture\n"
-        "- **Ensemble Engine:** 60% RidgeCV + 40% Gradient Boosted Trees (2022–2025) • Opponent-Adjusted EPA • Live Sleeper QB Sync • Blowout Risk Guardrails.\n"
+        "### ⚙️ v3.1 Hardened Syndicate Architecture\n"
+        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Learned Blend Weights & Log-Loss Calibration • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.0 Master README.md updated successfully!")
+    print("v3.1 Hardened README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
