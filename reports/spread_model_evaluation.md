@@ -1,14 +1,14 @@
-# v2.0 Direct Margin Model Evaluation
+# v3.0 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (164 games)
-- **Algorithm:** Direct Margin RidgeCV (Optimal Alpha = `100.0`)
-- **Empirical Margin Residual STD:** `12.82` points
+- **Algorithm:** 60% RidgeCV (`alpha=250.0`) + 40% Regularized GBT (`max_depth=3`)
+- **Empirical Margin Residual STD:** `12.80` points
 
 ## Mathematical Performance (2026 Holdout)
 | Metric | Result |
 |--------|:------:|
 | **Straight-Up Winner Accuracy** | **63.2%** |
-| **Win Probability Brier Score** | 0.2174 |
-| **Model Margin MAE** | 9.77 pts *(Baseline: 10.94)* |
+| **Win Probability Brier Score** | 0.2163 |
+| **Model Margin MAE** | 9.80 pts *(Baseline: 10.94)* |
