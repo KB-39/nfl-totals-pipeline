@@ -7,16 +7,16 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.1 Causal Ensemble Totals (Zero Train/Serve Skew)...")
+    print("Generating v3.2 Totals Projections (Model Pure Residual Curve)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
+    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(scale_path):
+    if not os.path.exists(model_path) or not os.path.exists(std_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -24,7 +24,7 @@ def generate_projections():
     current_df = pd.read_csv(ratings_path)
     qb_ratings_df = pd.read_csv(qb_ratings_path)
     with open(model_path, 'rb') as f: model = pickle.load(f)
-    with open(scale_path, 'rb') as f: total_scale = float(pickle.load(f))
+    with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
 
@@ -91,9 +91,17 @@ def generate_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(model.feature_names_in_)
-    assert list(proj_data[model_features].columns) == model_features, "Schema order mismatch!"
+    
+    # Strict Non-Tautological Schema Contract
+    missing = set(model_features) - set(proj_data.columns)
+    assert not missing, f"Missing model features in project.py: {missing}"
+    assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (project.py)"
+    for c in model_features:
+        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
+
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
+    # Model Pure Predictive Error Curve (using empirical total_std)
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -101,7 +109,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / total_scale)
+            p_over = norm.cdf(diffs / total_std)
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -113,7 +121,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.1 Totals saved to {out_path} (scale={total_scale:.2f})")
+    print(f"Success! v3.2 Totals saved to {out_path} (std={total_std:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
