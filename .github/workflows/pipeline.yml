@@ -51,12 +51,16 @@ jobs:
         python forward_log.py
         python signals.py
 
+    - name: Bundle Codebase for Audit
+      run: |
+        python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt'] + glob.glob('reports/*.md')); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
+
     - name: Commit and Push Reports & Front-Page README
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Updated Dashboard, Power Rankings & Scorecard" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Updated Dashboard, Scorecard & Code Bundle" || echo "No changes to commit"
         git push
 
     - name: Publish Dashboard to Actions Summary
