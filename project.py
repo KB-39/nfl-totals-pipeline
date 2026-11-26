@@ -7,15 +7,15 @@ import config
 from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v3.0 Ensemble Totals (Live Synced QBs + Opponent-Adjusted EPA)...")
+    print("Generating v3.0 Ensemble Totals (Empirically Learned Log-Loss Scale)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
+    scale_path = os.path.join(config.MODEL_DIR, 'total_scale.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(std_path):
+    if not os.path.exists(model_path) or not os.path.exists(scale_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -23,8 +23,8 @@ def generate_projections():
     current_df = pd.read_csv(ratings_path)
     with open(model_path, 'rb') as f:
         model = pickle.load(f)
-    with open(std_path, 'rb') as f:
-        total_std = float(pickle.load(f))
+    with open(scale_path, 'rb') as f:
+        total_scale = float(pickle.load(f))
     with open(base_path, 'rb') as f:
         backup_qb_baseline = pickle.load(f)
 
@@ -32,7 +32,6 @@ def generate_projections():
     if len(upcoming_games) == 0:
         upcoming_games = schedules.tail(16).copy()
 
-    # Environment & Rest
     if 'roof' in upcoming_games.columns:
         upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -103,7 +102,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / (2.0 * total_std))
+            p_over = norm.cdf(diffs / total_scale)
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -121,7 +120,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.0 Ensemble Totals saved to {out_path}")
+    print(f"Success! v3.0 Ensemble Totals saved to {out_path} (scale={total_scale:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
