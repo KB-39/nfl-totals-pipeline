@@ -4,12 +4,12 @@ import os
 import pickle
 from scipy.stats import norm
 import config
-from features import compute_season_damped_ewm
+from live_rosters import get_live_starters
 
 def generate_projections():
-    print("Generating v2.0 Unbiased Calibrated Totals Projections...")
+    print("Generating v3.0 Ensemble Totals (Live Synced QBs + Opponent-Adjusted EPA)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
-    stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
+    ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
@@ -20,7 +20,7 @@ def generate_projections():
         totals_model.train_and_evaluate()
 
     schedules = pd.read_csv(sched_path)
-    stats = pd.read_csv(stats_path)
+    current_df = pd.read_csv(ratings_path)
     with open(model_path, 'rb') as f:
         model = pickle.load(f)
     with open(std_path, 'rb') as f:
@@ -51,35 +51,11 @@ def generate_projections():
         else:
             upcoming_games[col] = 7.0
 
-    # Completed games only for live EWMA state
+    # Live Auto-Synced QB Lookup
+    live_starters = get_live_starters(schedules)
     completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
     game_info = schedules[['game_id', 'season', 'week']].copy()
-    stats = pd.merge(stats, game_info, on='game_id', how='left')
-    stats_comp = stats[stats['game_id'].isin(completed_ids)].sort_values(by=['season', 'week'])
 
-    team_features = [
-        'off_epa_per_play', 'off_snaps', 'off_early_down_success_rate',
-        'off_explosive_rate', 'off_redzone_td_rate',
-        'def_epa_per_play', 'def_explosive_rate', 'def_redzone_td_rate'
-    ]
-    train_stats = stats_comp[stats_comp['season'].isin(config.TRAIN_YEARS)]
-    anchors = {c: float(train_stats[c].mean()) for c in team_features}
-    target_season = int(upcoming_games['season'].max())
-
-    current_team_stats = []
-    for team, team_data in stats_comp.groupby('team'):
-        td = team_data.sort_values(by=['season', 'week']).copy()
-        dummy = pd.DataFrame([{'team': team, 'season': target_season, 'week': 99, **{c: np.nan for c in team_features}}])
-        td_full = pd.concat([td, dummy], ignore_index=True)
-        td_full = compute_season_damped_ewm(td_full, team_features, config.ROLLING_WINDOW, anchors, decay=0.35)
-        last_row = td_full.iloc[-1]
-        row_dict = {'team': team}
-        for c in team_features:
-            row_dict[f'rolling_{c}'] = last_row[f'rolling_{c}']
-        current_team_stats.append(row_dict)
-    current_df = pd.DataFrame(current_team_stats)
-
-    # Normalized QB Lookup
     qb_stats = pd.read_csv(qb_path)
     qb_stats = pd.merge(qb_stats[qb_stats['game_id'].isin(completed_ids)], game_info, on='game_id', how='left').sort_values(by=['season', 'week'])
     if 'qb_key' not in qb_stats.columns:
@@ -91,7 +67,7 @@ def generate_projections():
         for qk, qd in qb_stats.groupby('qb_key')
     }
 
-    current_df['starter_qb'] = current_df['team'].map(config.OFFICIAL_STARTERS).fillna('Unknown')
+    current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
     qb_ratings, qb_labels = [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
@@ -106,21 +82,20 @@ def generate_projections():
     current_df['rolling_qb_epa'] = qb_ratings
     current_df['qb_display'] = qb_labels
 
-    all_rolling_cols = [f'rolling_{c}' for c in team_features] + ['rolling_qb_epa']
+    rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in all_rolling_cols})
+    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display'})
 
-    model_features = [f"home_{c}" for c in all_rolling_cols] + [f"away_{c}" for c in all_rolling_cols] + ['is_dome', 'wind', 'home_rest', 'away_rest']
-    model_features = [c for c in model_features if c in proj_data.columns]
+    default_features = [f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols] + ['is_dome', 'wind', 'home_rest', 'away_rest']
+    model_features = list(getattr(model, 'feature_names_in_', default_features))
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Monotonic, Unbiased Bayesian Shrinkage Calibration using Empirical total_std
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -146,7 +121,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! Unbiased v2.0 Totals saved to {out_path}")
+    print(f"Success! v3.0 Ensemble Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
