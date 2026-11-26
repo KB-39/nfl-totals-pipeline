@@ -2,24 +2,25 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.43)* | **11–4** | 73.3% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **6–2** | 75.0% |
+| **All Outright Winners** *(Margin MAE: 8.11)* | **12–4** | 75.0% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **7–2** | 77.8% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **1–1** | 50.0% |
 | 🐶 **Underdog Outright Flips** | **1–0** | 100.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **4–5** | 44.4% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **3–1** | 75.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–5** | 50.0% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–1** | 80.0% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–3** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.09)* | **7–4** | 63.6% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.02)* | **7–5** | 58.3% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **0–2** | 0.0% |
-| 🔥 **Strong Totals (56%–59%)** | **3–0** | 100.0% |
+| 🔥 **Strong Totals (56%–59%)** | **3–1** | 75.0% |
 | 👉 **Moderate Totals (53%–55%)** | **4–2** | 66.7% |
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
+| Week 12 | 1 | **1–0** (100%) | 1–0 | 0–1 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -27,6 +28,7 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
 | Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
 | Wk 11 | CIN @ WAS | CIN 28.5-19.4 WAS | **CIN 20-22 WAS** | ❌ CIN | ❌ 👉CIN -6.0 | ✅ 🔥U 54.5 |
