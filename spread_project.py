@@ -6,7 +6,7 @@ import config
 from live_rosters import get_live_starters
 
 def generate_spread_projections():
-    print("Generating v3.1 Causal Ensemble Direct Margin Spreads & Scores...")
+    print("Generating v3.2 Direct Margin Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -96,19 +96,22 @@ def generate_spread_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(margin_model.feature_names_in_)
-    assert list(proj_data[model_features].columns) == model_features, "Spread schema order mismatch!"
+    
+    # Strict Non-Tautological Schema Contract
+    missing = set(model_features) - set(proj_data.columns)
+    assert not missing, f"Missing model features in spread_project.py: {missing}"
+    assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (spread_project.py)"
+    for c in model_features:
+        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
-    if os.path.exists(totals_proj_path):
-        tot_df = pd.read_csv(totals_proj_path)
-        if len(tot_df) > 0:
-            proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
-            proj_data['projected_fair_total'] = proj_data['projected_fair_total'].fillna(44.0)
-        else:
-            proj_data['projected_fair_total'] = 44.0
-    else:
-        proj_data['projected_fair_total'] = 44.0
+    # Require and load Fair Totals without silent fabrication
+    assert os.path.exists(totals_proj_path), "CRITICAL: latest_projections.csv not found! Run project.py first."
+    tot_df = pd.read_csv(totals_proj_path)
+    assert len(tot_df) > 0, "CRITICAL: latest_projections.csv is empty!"
+    proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
+    assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total for upcoming games!"
 
     proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
     proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
@@ -134,7 +137,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v3.1 spreads saved to {out_csv}")
+    print(f"Success! v3.2 spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
