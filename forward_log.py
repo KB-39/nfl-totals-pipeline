@@ -1,13 +1,14 @@
 import pandas as pd
 import numpy as np
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from sklearn.metrics import mean_absolute_error
 import config
 
 def get_unstarted_game_ids(schedules_df):
-    """Locks games strictly at kickoff timestamp (EST) so in-progress games are never overwritten."""
-    est_now = datetime.now(timezone(timedelta(hours=-5))).replace(tzinfo=None)
+    """Locks games strictly at kickoff timestamp (Eastern Time) using true DST zoneinfo."""
+    ny_now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     unstarted = set()
     for _, r in schedules_df.iterrows():
         if pd.notnull(r.get('home_score')):
@@ -16,7 +17,7 @@ def get_unstarted_game_ids(schedules_df):
         if pd.notnull(gd) and pd.notnull(gt) and ':' in str(gt):
             try:
                 ko = datetime.strptime(f"{str(gd).strip()} {str(gt).strip()[:5]}", "%Y-%m-%d %H:%M")
-                if est_now < ko:
+                if ny_now < ko:
                     unstarted.add(r['game_id'])
                 continue
             except Exception:
@@ -25,7 +26,7 @@ def get_unstarted_game_ids(schedules_df):
     return unstarted
 
 def update_opening_lines(open_lines_path, curr_open):
-    """Stores first non-null opening lines without ever locking NaNs."""
+    """Stores first non-null opening lines without ever locking NaNs permanently."""
     if not os.path.exists(open_lines_path):
         curr_open.to_csv(open_lines_path, index=False)
         return
@@ -36,7 +37,7 @@ def update_opening_lines(open_lines_path, curr_open):
             old.loc[gid] = row
         else:
             for col in ['spread_line', 'total_line']:
-                if pd.isna(old.loc[gid, col]) and pd.notnull(row[col]):
+                if pd.isna(old.loc[gid, col]) and pd.notnull(row.get(col)):
                     old.loc[gid, col] = row[col]
     old.reset_index().to_csv(open_lines_path, index=False)
 
@@ -54,7 +55,7 @@ def is_blowout_risk_row(row, fallback_snaps):
         return False
     dog_is_away = (diff < 0 and mkt > 0)
     dog_qb = row.get('away_qb_display') if dog_is_away else row.get('home_qb_display')
-    if "(DEBUT)" in str(dog_qb):
+    if "(DEBUT)" in str(dog_qb) or "(Low Snaps)" in str(dog_qb):
         return True
     stored_snaps = row.get('away_qb_snaps') if dog_is_away else row.get('home_qb_snaps')
     snaps = int(stored_snaps) if pd.notnull(stored_snaps) else fallback_snaps.get(config.normalize_qb(str(dog_qb)), 0)
@@ -93,7 +94,7 @@ def fmt_rec(hits, total):
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
 def log_and_score():
-    print("Executing v3.1 Kickoff-Locked Forward Tracking...")
+    print("Executing v3.2 DST-Aware Kickoff-Locked Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -122,6 +123,7 @@ def log_and_score():
         curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
         update_opening_lines(open_lines_path, curr_open)
 
+    # Lock strictly at kickoff timestamp
     unstarted_ids = get_unstarted_game_ids(schedules)
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
@@ -224,7 +226,7 @@ def log_and_score():
         proj_str = f"{away} {r['proj_away_score']:.1f}-{r['proj_home_score']:.1f} {home}"
         act_str = f"**{away} {int(r['away_score'])}-{int(r['home_score'])} {home}**"
         if r['actual_winner'] == 'TIE':
-            su_str = f"➖ TIE"
+            su_str = "➖ TIE"
         else:
             hit_su = r['projected_winner'] == r['actual_winner']
             su_str = f"{'✅' if hit_su else '❌'} {'🐶' if is_dog_pick(r) else ''}{r['projected_winner']}"
@@ -256,7 +258,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v3.1 performance report written: {report_path}")
+    print(f"v3.2 performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
