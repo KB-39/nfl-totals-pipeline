@@ -3,6 +3,7 @@ import numpy as np
 import os
 from datetime import datetime, timezone, timedelta
 import config
+from live_rosters import get_live_starters
 
 def format_kickoff_cst(weekday, gametime):
     day_map = {'sunday': 'Sun', 'monday': 'Mon', 'tuesday': 'Tue', 'wednesday': 'Wed', 'thursday': 'Thu', 'friday': 'Fri', 'saturday': 'Sat'}
@@ -20,14 +21,10 @@ def format_kickoff_cst(weekday, gametime):
 
 def wrap_collapsible_sections(scoring_md):
     lines = scoring_md.splitlines()
-    out = []
-    in_tier_table = False
-    in_graded_table = False
-
+    out, in_tier_table, in_graded_table = [], False, False
     for line in lines:
         if line.startswith("## 🏆 Season Scorecard by Signal Tier"):
-            out.append("<details>")
-            out.append("<summary><b>🏆 Season Scorecard by Signal Tier (Tap to Expand)</b></summary>\n")
+            out.append("<details>\n<summary><b>🏆 Season Scorecard by Signal Tier (Tap to Expand)</b></summary>\n")
             in_tier_table = True
             continue
         elif line.startswith("### 📅 Performance by Week"):
@@ -37,18 +34,16 @@ def wrap_collapsible_sections(scoring_md):
             out.append(line)
             continue
         elif line.startswith("### 📋 Recently Graded Games"):
-            out.append("\n<details>")
-            out.append("<summary><b>📋 Recently Graded Games (Tap to Expand)</b></summary>\n")
+            out.append("\n<details>\n<summary><b>📋 Recently Graded Games (Tap to Expand)</b></summary>\n")
             in_graded_table = True
             continue
         out.append(line)
-
     if in_tier_table or in_graded_table:
         out.append("\n</details>\n")
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Disciplined Master Dashboard with Blowout Guardrails...")
+    print("Generating v3.0 Master Dashboard (Ensemble + Live QBs + Sharp Move Alerts)...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -57,6 +52,7 @@ def generate_master_signals():
     totals_df = pd.read_csv(totals_path)
     spreads_df = pd.read_csv(spreads_path)
     schedules = pd.read_csv(sched_path)
+    live_starters = get_live_starters(schedules)
 
     qb_career_snaps = {}
     if os.path.exists(qb_stats_path):
@@ -84,7 +80,6 @@ def generate_master_signals():
         if overlap_meta: master_df = master_df.drop(columns=overlap_meta)
         master_df = pd.merge(master_df, sched_meta, on='game_id', how='left')
 
-    # Chronological Sort
     day_order = {'thursday': 0, 'friday': 1, 'saturday': 2, 'sunday': 3, 'monday': 4, 'tuesday': 5, 'wednesday': 6}
     master_df['_day_rank'] = master_df['weekday'].astype(str).str.lower().str.strip().map(day_order).fillna(3)
     master_df['_time_rank'] = master_df['gametime'].fillna('13:00').astype(str)
@@ -109,32 +104,32 @@ def generate_master_signals():
     today_weekday = cst_now.strftime("%A").lower()
 
     primetime_spotlight = []
-    spread_picks, total_picks, heavy_favs, dog_flips, blowout_risks, qb_alerts, table_rows = [], [], [], [], [], [], []
+    spread_picks, total_picks, heavy_favs, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
-        away_qb = row.get('away_qb_display', config.OFFICIAL_STARTERS.get(away, ''))
-        home_qb = row.get('home_qb_display', config.OFFICIAL_STARTERS.get(home, ''))
+        away_qb = row.get('away_qb_display', live_starters.get(away, ''))
+        home_qb = row.get('home_qb_display', live_starters.get(home, ''))
 
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
         neutral_badge = " 🌍" if is_neutral else ""
 
+        # Compare Live Sleeper QB vs Schedule QB
         sched_away = config.normalize_qb(str(row.get('away_qb_name', '')))
         sched_home = config.normalize_qb(str(row.get('home_qb_name', '')))
         away_flag, home_flag = "", ""
-        if sched_away and config.normalize_qb(config.OFFICIAL_STARTERS.get(away, '')) != sched_away:
+        if sched_away and config.normalize_qb(live_starters.get(away, '')) != sched_away:
             away_flag = " ⚠️"
-            qb_alerts.append(f"- **{away}:** `config.py` has `{config.OFFICIAL_STARTERS.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
-        if sched_home and config.normalize_qb(config.OFFICIAL_STARTERS.get(home, '')) != sched_home:
+            qb_alerts.append(f"- **{away}:** Live roster has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
+        if sched_home and config.normalize_qb(live_starters.get(home, '')) != sched_home:
             home_flag = " ⚠️"
-            qb_alerts.append(f"- **{home}:** `config.py` has `{config.OFFICIAL_STARTERS.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
+            qb_alerts.append(f"- **{home}:** Live roster has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
         is_dome = row.get('is_dome') == 1
         is_windy = pd.notnull(row.get('wind')) and row.get('wind') >= 12
         env_badge = "🏟️" if is_dome else (f"💨{int(round(row['wind']))}" if is_windy else "🌤️")
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
-        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}"
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
         # 1. WINNER CLASSIFICATION
@@ -151,34 +146,34 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL
-        spread_call = "⚪ PASS"
-        is_blowout_risk = False
-
+        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVE CHECK
+        spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
+        open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
             mkt_home = f"{home} -{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{home} +{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{home} PK")
             mkt_away = f"{away} +{abs(mkt_margin):.1f}" if mkt_margin > 0 else (f"{away} -{abs(mkt_margin):.1f}" if mkt_margin < 0 else f"{away} PK")
 
-            sp_move, open_s = "", open_spreads.get(gid)
+            sp_move = ""
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
                 open_str = (f"-{abs(open_s):.1f}" if open_s > 0 else f"+{abs(open_s):.1f}") if diff >= 2.0 else (f"+{abs(open_s):.1f}" if open_s > 0 else f"-{abs(open_s):.1f}")
                 sp_move = f" *(was {open_str})*"
+                if abs(mkt_margin - open_s) >= 2.5:
+                    is_sharp_move = True
+                    sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Spread swung `{abs(mkt_margin - open_s):.1f} pts` (currently `{mkt_home}`)")
 
             abs_diff = abs(diff)
             pick_str = mkt_home if diff >= 2.0 else mkt_away
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
             dog_team = away if (diff < 0 and mkt_margin > 0) else home
 
-            # BLOWOUT TAIL GUARDRAIL: Underdog getting >= 7.0 pts with backup/rookie QB
             if is_dog_pick and abs(mkt_margin) >= 7.0:
                 dog_qb = away_qb if dog_team == away else home_qb
-                dog_qkey = config.normalize_qb(dog_qb)
-                snaps = qb_career_snaps.get(dog_qkey, 0)
+                snaps = qb_career_snaps.get(config.normalize_qb(dog_qb), 0)
                 if "(DEBUT)" in str(dog_qb) or snaps < 150:
                     is_blowout_risk = True
-                    spread_call = f"⚠️ PASS (Blowout Risk)"
-                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Model likes points, but {dog_team} starting backup/rookie {dog_qb} has high blowout tail-risk.*")
+                    spread_call = "⚠️ PASS (Blowout Risk)"
+                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
 
             if not is_blowout_risk:
                 if abs_diff >= 2.0:
@@ -190,15 +185,19 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION (Strict Actionable Edge: >= 53.0%)
+        # 3. TOTAL DECISION + SHARP MOVE CHECK
         total_call = "⚪ PASS"
+        open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
             t_line = row['total_line']
             fair_tot = row.get('projected_fair_total', t_line)
             p_over, p_under = row['prob_over_market'], row['prob_under_market']
-            tot_move, open_t = "", open_totals.get(gid)
+            tot_move = ""
             if pd.notnull(open_t) and abs(t_line - open_t) >= 0.5:
                 tot_move = f" *(was {open_t:.1f} {'📈' if t_line > open_t else '📉'})*"
+                if abs(t_line - open_t) >= 3.0:
+                    is_sharp_move = True
+                    sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Total swung `{abs(t_line - open_t):.1f} pts` ({open_t:.1f} -> {t_line:.1f})")
 
             if p_over >= 0.53 or p_under >= 0.53:
                 is_over = p_over >= p_under
@@ -212,7 +211,10 @@ def generate_master_signals():
         else:
             total_call = "No Line"
 
-        if today_weekday in ('thursday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
+        sharp_badge = " 🚨" if is_sharp_move else ""
+        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+
+        if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
 
         table_rows.append({'Matchup': matchup, 'Projected Score': score, 'Projected Winner': winner, 'Spread Decision': spread_call, 'Total Decision': total_call})
@@ -222,27 +224,25 @@ def generate_master_signals():
     heavy_favs.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    # Assemble Dashboard
-    dashboard = f"# 🏈 NFL Master Dashboard (v2.0) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v3.0 Ensemble) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Moderate Edge • `⚪ PASS` Fair Line / No Edge\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
 
+    if sharp_alerts:
+        dashboard += "### 🚨 Sharp Market Move Alerts (Major Line Swings)\n" + "\n".join(sharp_alerts) + "\n\n"
     if qb_alerts:
-        dashboard += "### ⚠️ QB Mismatch Alert (`config.py` vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
-
+        dashboard += "### ⚠️ QB Mismatch Alert (Live Roster vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
     if primetime_spotlight:
-        dashboard += f"## 🚨 Tonight's Primetime Game ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
+        dashboard += f"## 🚨 Featured Games Today ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
 
     dashboard += "## 📐 Category 1: Actionable Spread Edges\n"
     dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No actionable spread edges active this week.*\n\n"
 
     if blowout_risks:
-        dashboard += "## ⚠️ Blowout Risk Warnings (Backup QBs on Heavy Underdogs)\n"
-        dashboard += "*Linear model likes points on paper, but game has high avalanche/blowout tail-risk due to backup QB under center:*\n\n"
-        dashboard += "\n".join(blowout_risks) + "\n\n"
+        dashboard += "## ⚠️ Blowout Risk Warnings (Backup QBs on Heavy Dogs)\n" + "\n".join(blowout_risks) + "\n\n"
 
     dashboard += "## 🔢 Category 2: Actionable Over / Under Totals\n"
-    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges (all market lines priced efficiently).*\n\n"
+    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges active this week.*\n\n"
 
     dashboard += "## 🏆 Category 3: Heavy Favorites (70%+) & 🐶 Underdog Flips\n"
     if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
@@ -270,17 +270,17 @@ def generate_master_signals():
         pr_df = pd.read_csv(pr_csv)
         top5 = " • ".join([f"**#{int(r['rank'])} {r['team']}** ({r['net_epa']:+.3f})" for _, r in pr_df.head(5).iterrows()])
         bot5 = " • ".join([f"**#{int(r['rank'])} {r['team']}** ({r['net_epa']:+.3f})" for _, r in pr_df.tail(5).iterrows()])
-        readme_content += "### ⚡ Live 2026 Power Index *(Full 1–32 in `reports/power_rankings.md`)*\n"
+        readme_content += "### ⚡ Live 2026 Opponent-Adjusted Power Index *(Full 1–32 in `reports/power_rankings.md`)*\n"
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v2.0 Pipeline Architecture\n"
-        "- **Pure Math:** RidgeCV (2022–2025) • Empirical Probability Calibration • Blowout Risk Guardrails • Season-Damped EWMA.\n"
+        "### ⚙️ v3.0 Syndicate Architecture\n"
+        "- **Ensemble Engine:** 60% RidgeCV + 40% Gradient Boosted Trees (2022–2025) • Opponent-Adjusted EPA • Live Sleeper QB Sync • Blowout Risk Guardrails.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("Disciplined mobile README.md updated successfully!")
+    print("v3.0 Master README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
