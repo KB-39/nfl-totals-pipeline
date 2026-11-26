@@ -10,9 +10,14 @@ on:
     - cron: '30 23 * * 1,4'
   workflow_dispatch:
 
+concurrency:
+  group: nfl-pipeline
+  cancel-in-progress: false
+
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write 
 
@@ -51,17 +56,25 @@ jobs:
         python forward_log.py
         python signals.py
 
+    - name: CI Validation Gate (Leakage, NaN & Sign Checks)
+      run: python validate_outputs.py
+
     - name: Bundle Codebase for Audit
       run: |
+        mkdir -p reports
         python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt'] + glob.glob('reports/*.md')); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
 
     - name: Commit and Push Reports & Front-Page README
       run: |
+        mkdir -p data models reports logs
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Updated Dashboard, Scorecard & Code Bundle" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Validated v3.0 Dashboard & Code Bundle" || echo "No changes to commit"
+        git pull --rebase || true
         git push
 
     - name: Publish Dashboard to Actions Summary
-      run: cat README.md >> $GITHUB_STEP_SUMMARY
+      if: always()
+      run: |
+        if [ -f README.md ]; then cat README.md >> $GITHUB_STEP_SUMMARY; fi
