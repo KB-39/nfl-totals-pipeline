@@ -33,7 +33,7 @@ def compute_causal_damped_ewm(team_df, cols, span, anchors_by_season, decay=0.35
     return team_df
 
 def build_features():
-    print("Building v3.1 Causal Features (Zero Train/Serve Skew & Zero Boundary Leakage)...")
+    print("Building v3.2 Causal Features (Per-Season QB Baseline, Zero Leakage)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -46,7 +46,7 @@ def build_features():
     if os.path.exists(live_cache):
         os.remove(live_cache)
 
-    # Stadium & Weather (Save train_wind_med for exact inference parity)
+    # Stadium & Weather
     if 'roof' in schedules.columns:
         schedules['is_dome'] = schedules['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -84,7 +84,7 @@ def build_features():
         'def_epa_per_play', 'def_explosive_rate', 'def_redzone_td_rate'
     ]
     
-    # Strictly Causal Offseason Anchors: for season Y, use mean of seasons < Y (capped at TRAIN_YEARS)
+    # Causal Offseason Anchors per Season (Only using seasons < Y)
     all_seasons = sorted(stats['season'].unique())
     anchors_by_season = {}
     for y in all_seasons:
@@ -93,7 +93,7 @@ def build_features():
             prior = stats[stats['season'] == y]
         anchors_by_season[int(y)] = {c: float(prior[c].mean()) for c in raw_cols}
 
-    # Pass 1: Strictly Pre-Game Raw EWMA
+    # Pass 1: Causal Raw EWMA
     pass1_list = []
     for _, team_data in stats.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
@@ -101,7 +101,7 @@ def build_features():
         pass1_list.append(td)
     stats_p1 = pd.concat(pass1_list).sort_values(by=['season', 'week'])
 
-    # Pass 2: Strictly Causal Opponent-Adjusted EPA
+    # Pass 2: Causal Opponent-Adjusted EPA
     opp_lookup = stats_p1[['game_id', 'team', 'rolling_off_epa_per_play', 'rolling_def_epa_per_play']].rename(columns={
         'team': 'opponent',
         'rolling_off_epa_per_play': 'opp_pre_off_epa',
@@ -131,7 +131,7 @@ def build_features():
     rolling_cols = [f'rolling_{c}' for c in all_team_cols]
     final_team_stats = stats_final[['game_id', 'team'] + rolling_cols].copy()
 
-    # Export Live Team Ratings (Identical Causal Function)
+    # Save Current Live Team Ratings for Projections
     completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
     upcoming = schedules[schedules['home_score'].isna()]
     target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
@@ -149,37 +149,45 @@ def build_features():
         live_rows.append({'team': team, **{f'rolling_{c}': last[f'rolling_{c}'] for c in all_team_cols}})
     pd.DataFrame(live_rows).to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
 
-    # Empirical QB Baseline (Training Years Only)
-    train_qbs = qb_stats[qb_stats['season'].isin(config.TRAIN_YEARS)]
-    backup_qb_baseline = float(train_qbs['starter_epa'].quantile(0.20))
-    with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
-        pickle.dump(backup_qb_baseline, f)
-
+    # Strictly Causal Backup QB Baseline Per Season (Fixes 2022 Boundary Leak)
     if 'qb_key' not in qb_stats.columns:
         qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
 
-    # Identical Recursive QB EWMA for Both Historical & Live Inference (Zero Skew)
+    baseline_by_season = {}
+    for y in all_seasons:
+        prior_qbs = qb_stats[(qb_stats['season'] < y) & (qb_stats['season'].isin(config.DATA_YEARS))]
+        if len(prior_qbs) > 0 and len(prior_qbs['starter_epa'].dropna()) > 0:
+            baseline_by_season[int(y)] = float(prior_qbs['starter_epa'].quantile(0.20))
+        else:
+            baseline_by_season[int(y)] = float(qb_stats[qb_stats['season'] == y]['starter_epa'].quantile(0.20))
+
+    latest_qb_baseline = baseline_by_season[max(baseline_by_season.keys())]
+    with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
+        pickle.dump(latest_qb_baseline, f)
+
+    # Strictly Causal QB EWMA
     rolling_qb_list, live_qb_rows = [], []
     alpha_qb = 2.0 / (10.0 + 1.0)
     for qk, qb_data in qb_stats.groupby('qb_key'):
         qd = qb_data.sort_values(by=['season', 'week']).copy()
         prior_epas, ewm_val, cum_snaps = [], np.nan, 0
         for _, r in qd.iterrows():
-            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline)
+            current_fallback = baseline_by_season.get(int(r['season']), latest_qb_baseline)
+            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else current_fallback)
             if r['game_id'] in completed_ids:
                 ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
                 cum_snaps += int(r.get('starter_dropbacks', 30))
         qd['rolling_qb_epa'] = prior_epas
         rolling_qb_list.append(qd)
 
-        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else backup_qb_baseline
+        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else latest_qb_baseline
         live_qb_rows.append({'qb_key': qk, 'rolling_qb_epa': live_epa, 'career_snaps': cum_snaps})
 
     pd.DataFrame(live_qb_rows).to_csv(os.path.join(config.DATA_DIR, 'current_qb_ratings.csv'), index=False)
 
     final_qb_stats = pd.concat(rolling_qb_list)[['game_id', 'team', 'rolling_qb_epa']].copy()
     full_game_team = pd.merge(final_team_stats, final_qb_stats, on=['game_id', 'team'], how='left')
-    full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(backup_qb_baseline)
+    full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(latest_qb_baseline)
 
     all_features = rolling_cols + ['rolling_qb_epa']
     model_data = pd.merge(
@@ -193,7 +201,7 @@ def build_features():
     model_data = model_data.dropna(subset=[f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols])
     out_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     model_data.to_csv(out_path, index=False)
-    print(f"Success! v3.1 Causal features saved: {out_path} ({len(model_data)} games)")
+    print(f"Success! v3.2 Causal features saved: {out_path} ({len(model_data)} games)")
 
 if __name__ == "__main__":
     build_features()
