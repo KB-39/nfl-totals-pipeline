@@ -8,12 +8,12 @@ def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
     
     schedules = nfl.import_schedules(config.DATA_YEARS)
-    schedules = schedules[schedules['game_type'].isin(['REG', 'POST'])].copy()
+    schedules = schedules[schedules['game_type'] == 'REG'].copy()
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
-        'weekday', 'gametime', 'location',
+        'gameday', 'weekday', 'gametime', 'location',
         'home_team', 'away_team', 'home_score', 'away_score', 
         'home_rest', 'away_rest',
         'home_qb_name', 'away_qb_name',
@@ -44,7 +44,7 @@ def build_dataset():
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # 3. Offensive Statistics
+    # Offensive Statistics
     print("Aggregating Garbage-Time Filtered Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
@@ -54,7 +54,6 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
-            
         early_downs = comp[comp['is_early_down']]
         rz_plays = comp[comp['in_redzone']]
             
@@ -69,7 +68,7 @@ def build_dataset():
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # 4. Symmetrical Defensive Statistics
+    # Symmetrical Defensive Statistics
     print("Aggregating Symmetrical Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
@@ -90,7 +89,7 @@ def build_dataset():
     def_stats_df = pd.DataFrame(def_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # 5. Individual QB Stats with Normalized Key
+    # Individual QB Stats
     print("Extracting competitive quarterback efficiency...")
     pbp_pass = valid_plays[(valid_plays['play_type'] == 'pass') & (valid_plays['posteam'].notnull()) & (valid_plays['passer_player_name'].notnull())]
     
@@ -112,11 +111,10 @@ def build_dataset():
         })
     qb_stats_df = pd.DataFrame(qb_game_stats)
 
-    # 6. Save Base Datasets
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"v2.0 datasets saved to {config.DATA_DIR}/")
+    print(f"v3.1 datasets saved to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
