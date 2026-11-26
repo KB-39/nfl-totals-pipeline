@@ -12,7 +12,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v3.1 Hardened Direct Margin Model (Season-Blocked CV + Market Benchmark)...")
+    print("Training v3.2 Direct Margin Model (Independent Market Reference)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -82,7 +82,7 @@ def train_spread_models():
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v3.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v3.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -96,33 +96,36 @@ def train_spread_models():
     model_mae = mean_absolute_error(y_test, test_margin)
     base_mae = mean_absolute_error(y_test, baseline_margin)
 
-    # Market Spread Baseline Comparison
+    # Independent Market Baseline (Evaluated on Market's Own Residual Variance)
     mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
     if mkt_mask.any():
-        mkt_acc = accuracy_score((y_test[mkt_mask] > 0).astype(int), (test_df.loc[mkt_mask, 'spread_line'] > 0).astype(int))
-        mkt_brier = brier_score_loss((y_test[mkt_mask] > 0).astype(int), norm.cdf(test_df.loc[mkt_mask, 'spread_line'] / margin_std))
-        mkt_mae = mean_absolute_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'spread_line'])
+        mkt_actuals = y_test[mkt_mask]
+        mkt_lines = test_df.loc[mkt_mask, 'spread_line']
+        mkt_acc = accuracy_score((mkt_actuals > 0).astype(int), (mkt_lines > 0).astype(int))
+        mkt_margin_std = float(np.std(mkt_actuals - mkt_lines, ddof=1))
+        mkt_brier = brier_score_loss((mkt_actuals > 0).astype(int), norm.cdf(mkt_lines / mkt_margin_std))
+        mkt_mae = mean_absolute_error(mkt_actuals, mkt_lines)
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v3.1 Ensemble Direct Margin Model Evaluation
+    report = f"""# v3.2 Ensemble Direct Margin Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **OOF Margin Residual STD:** `{margin_std:.2f}` points
+- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v3.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v3.2 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v3.1 evaluation written: {report_path}")
+    print(f"Spread v3.2 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
