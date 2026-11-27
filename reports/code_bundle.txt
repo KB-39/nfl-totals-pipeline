@@ -1212,19 +1212,19 @@ if __name__ == "__main__":
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (165 games)
+- **Holdout Test Season:** [2026] (167 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
 - **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.3477 |
-| **RidgeCV Only** | 13.9153 |
-| **v3.2 Learned Ensemble** | **13.8722** |
-| **Market Closing Total (Reference)** | 13.1179 |
+| **Naive Baseline** | 14.5756 |
+| **RidgeCV Only** | 14.1329 |
+| **v3.2 Learned Ensemble** | **14.0966** |
+| **Market Closing Total (Reference)** | 13.3362 |
 
-**Improvement over Baseline:** +0.4755 points per game.
+**Improvement over Baseline:** +0.4790 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
@@ -1261,16 +1261,16 @@ if __name__ == "__main__":
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (165 games)
+- **Holdout Test Season:** [2026] (167 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=250.0`, weight `0.75`) + Regularized GBT (weight `0.25`)
 - **Empirical Margin Residual STD:** `12.82` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
-| **Naive Mean Baseline** | — | — | 10.91 pts |
-| **v3.2 Learned Ensemble** | **64.0%** | 0.2188 | **9.80 pts** |
-| **Market Closing Spread (Reference)** | 68.9% | 0.2096 | 9.42 pts |
+| **Naive Mean Baseline** | — | — | 10.80 pts |
+| **v3.2 Learned Ensemble** | **63.9%** | 0.2204 | **9.73 pts** |
+| **Market Closing Spread (Reference)** | 68.7% | 0.2116 | 9.37 pts |
 
 
 ==================== FILE: requirements.txt ====================
