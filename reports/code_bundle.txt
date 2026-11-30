@@ -1180,16 +1180,16 @@ if __name__ == "__main__":
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.34)* | **22–7** | 75.9% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **11–3** | 78.6% |
+| **All Outright Winners** *(Margin MAE: 8.40)* | **22–8** | 73.3% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **11–4** | 73.3% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **4–1** | 80.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **5–1** | 83.3% |
 | 🐶 **Underdog Outright Flips** | **2–2** | 50.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **7–11** | 38.9% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **7–12** | 36.8% |
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **5–3** | 62.5% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **2–3** | 40.0% |
-| 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–5** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.68)* | **11–9** | 55.0% |
+| 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–6** | 0.0% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.67)* | **11–9** | 55.0% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **1–4** | 20.0% |
 | 🔥 **Strong Totals (56%–59%)** | **5–2** | 71.4% |
 | 👉 **Moderate Totals (53%–55%)** | **5–3** | 62.5% |
@@ -1198,7 +1198,7 @@ if __name__ == "__main__":
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 12 | 14 | **11–3** (79%) | 3–6 | 4–5 |
+| Week 12 | 15 | **11–4** (73%) | 3–7 | 4–5 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -1212,6 +1212,7 @@ if __name__ == "__main__":
 | Wk 12 | DEN @ PIT | DEN 19.8-23.0 PIT | **DEN 5-27 PIT** | ✅ 🐶PIT | ✅ 💎PIT +4.5 | ❌ 💎O 36.5 |
 | Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 12 | KC @ BUF | KC 21.9-25.0 BUF | **KC 10-13 BUF** | ✅ BUF | ⚪ PASS | ❌ 👉O 45.5 |
+| Wk 12 | LV @ CLE | LV 16.6-23.6 CLE | **LV 16-13 CLE** | ❌ CLE | ❌ 👉CLE -4.5 | ⚪ PASS |
 | Wk 12 | NE @ LAC | NE 20.7-20.8 LAC | **NE 35-10 LAC** | ❌ 🐶LAC | ❌ 👉LAC +2.5 | ✅ 💎O 35.5 |
 | Wk 12 | NO @ CIN | NO 16.9-28.8 CIN | **NO 9-19 CIN** | ✅ CIN | ⚪ PASS | ✅ 🔥U 48.5 |
 | Wk 12 | NYG @ IND | NYG 22.3-20.5 IND | **NYG 34-30 IND** | ✅ NYG | ✅ 🔥IND +6.0 | ✅ 👉O 41.5 |
@@ -1221,7 +1222,6 @@ if __name__ == "__main__":
 | Wk 12 | TEN @ JAX | TEN 19.6-28.7 JAX | **TEN 20-37 JAX** | ✅ JAX | ❌ 🔥TEN +14.0 | ⚪ PASS |
 | Wk 12 | WAS @ ARI | WAS 22.5-21.6 ARI | **WAS 27-17 ARI** | ✅ WAS | ❌ 💎ARI +6.5 | ✅ 🔥O 41.5 |
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
-| Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
 
 
 ==================== FILE: reports/model_evaluation.md ====================
@@ -1229,19 +1229,19 @@ if __name__ == "__main__":
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (177 games)
+- **Holdout Test Season:** [2026] (178 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
 - **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.3848 |
-| **RidgeCV Only** | 13.9617 |
-| **v3.2 Learned Ensemble** | **13.9010** |
-| **Market Closing Total (Reference)** | 13.1940 |
+| **Naive Baseline** | 14.3930 |
+| **RidgeCV Only** | 13.9545 |
+| **v3.2 Learned Ensemble** | **13.8873** |
+| **Market Closing Total (Reference)** | 13.1723 |
 
-**Improvement over Baseline:** +0.4837 points per game.
+**Improvement over Baseline:** +0.5057 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
@@ -1278,16 +1278,16 @@ if __name__ == "__main__":
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (177 games)
+- **Holdout Test Season:** [2026] (178 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=250.0`, weight `0.75`) + Regularized GBT (weight `0.25`)
 - **Empirical Margin Residual STD:** `12.82` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
-| **Naive Mean Baseline** | — | — | 10.84 pts |
-| **v3.2 Learned Ensemble** | **65.9%** | 0.2152 | **9.68 pts** |
-| **Market Closing Spread (Reference)** | 69.3% | 0.2076 | 9.27 pts |
+| **Naive Mean Baseline** | — | — | 10.81 pts |
+| **v3.2 Learned Ensemble** | **65.5%** | 0.2170 | **9.68 pts** |
+| **Market Closing Spread (Reference)** | 68.9% | 0.2092 | 9.27 pts |
 
 
 ==================== FILE: requirements.txt ====================
