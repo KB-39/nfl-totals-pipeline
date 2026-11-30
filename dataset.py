@@ -4,10 +4,27 @@ import numpy as np
 import os
 import config
 
+def load_canonical_schedules():
+    """Loads schedules directly from NFLVerse repository releases, bypassing defunct habitatring.com URL."""
+    sources = [
+        "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
+        "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
+    ]
+    for url in sources:
+        try:
+            print(f" -> Downloading official schedule from {url}...")
+            df = pd.read_csv(url, low_memory=False)
+            if len(df) > 0 and 'game_id' in df.columns:
+                return df
+        except Exception as e:
+            print(f" -> Warning: Source failed ({e}). Trying next mirror...")
+    raise RuntimeError("CRITICAL: All NFLVerse schedule sources failed to load.")
+
 def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
     
-    schedules = nfl.import_schedules(config.DATA_YEARS)
+    raw_scheds = load_canonical_schedules()
+    schedules = raw_scheds[raw_scheds['season'].isin(config.DATA_YEARS)].copy()
     schedules = schedules[schedules['game_type'] == 'REG'].copy()
     schedules[config.TARGET_COL] = schedules['home_score'] + schedules['away_score']
     
@@ -114,7 +131,7 @@ def build_dataset():
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"v3.1 datasets saved to {config.DATA_DIR}/")
+    print(f"Datasets successfully saved to {config.DATA_DIR}/ without defunct habitatring dependency.")
 
 if __name__ == "__main__":
     build_dataset()
