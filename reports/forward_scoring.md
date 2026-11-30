@@ -2,25 +2,25 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 7.88)* | **13–6** | 68.4% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **7–3** | 70.0% |
-| 👑 **Solid Favs (62%–69% Win Prob)** | **3–1** | 75.0% |
-| 👉 **Mild Favs (50%–61% Win Prob)** | **2–1** | 66.7% |
-| 🐶 **Underdog Outright Flips** | **1–1** | 50.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **5–6** | 45.5% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **4–2** | 66.7% |
-| 🔥 **Strong Spreads (3.5–4.9 pts)** | **1–1** | 50.0% |
-| 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–3** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 13.49)* | **7–6** | 53.8% |
-| 💎 **Extreme Totals ($\ge 60\%$)** | **0–2** | 0.0% |
-| 🔥 **Strong Totals (56%–59%)** | **3–1** | 75.0% |
-| 👉 **Moderate Totals (53%–55%)** | **4–3** | 57.1% |
+| **All Outright Winners** *(Margin MAE: 8.34)* | **22–7** | 75.9% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **11–3** | 78.6% |
+| 👑 **Solid Favs (62%–69% Win Prob)** | **4–1** | 80.0% |
+| 👉 **Mild Favs (50%–61% Win Prob)** | **5–1** | 83.3% |
+| 🐶 **Underdog Outright Flips** | **2–2** | 50.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **7–11** | 38.9% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **5–3** | 62.5% |
+| 🔥 **Strong Spreads (3.5–4.9 pts)** | **2–3** | 40.0% |
+| 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–5** | 0.0% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.68)* | **11–9** | 55.0% |
+| 💎 **Extreme Totals ($\ge 60\%$)** | **1–4** | 20.0% |
+| 🔥 **Strong Totals (56%–59%)** | **5–2** | 71.4% |
+| 👉 **Moderate Totals (53%–55%)** | **5–3** | 62.5% |
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 12 | 4 | **2–2** (50%) | 1–1 | 0–2 |
+| Week 12 | 14 | **11–3** (79%) | 3–6 | 4–5 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
 
@@ -28,19 +28,19 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 12 | ATL @ MIN | ATL 20.1-22.1 MIN | **ATL 14-28 MIN** | ✅ MIN | ❌ 🔥ATL +7.0 | ⚪ PASS |
+| Wk 12 | BAL @ HOU | BAL 18.2-26.8 HOU | **BAL 23-26 HOU** | ✅ HOU | ❌ 👉HOU -6.5 | ❌ 🔥U 47.5 |
 | Wk 12 | CHI @ DET | CHI 21.2-28.1 DET | **CHI 39-35 DET** | ❌ 🐶DET | ❌ 💎DET +1.5 | ⚪ PASS |
+| Wk 12 | DEN @ PIT | DEN 19.8-23.0 PIT | **DEN 5-27 PIT** | ✅ 🐶PIT | ✅ 💎PIT +4.5 | ❌ 💎O 36.5 |
 | Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 12 | KC @ BUF | KC 21.9-25.0 BUF | **KC 10-13 BUF** | ✅ BUF | ⚪ PASS | ❌ 👉O 45.5 |
+| Wk 12 | NE @ LAC | NE 20.7-20.8 LAC | **NE 35-10 LAC** | ❌ 🐶LAC | ❌ 👉LAC +2.5 | ✅ 💎O 35.5 |
+| Wk 12 | NO @ CIN | NO 16.9-28.8 CIN | **NO 9-19 CIN** | ✅ CIN | ⚪ PASS | ✅ 🔥U 48.5 |
+| Wk 12 | NYG @ IND | NYG 22.3-20.5 IND | **NYG 34-30 IND** | ✅ NYG | ✅ 🔥IND +6.0 | ✅ 👉O 41.5 |
+| Wk 12 | NYJ @ MIA | NYJ 23.0-17.0 MIA | **NYJ 23-12 MIA** | ✅ NYJ | ⚪ PASS | ⚪ PASS |
 | Wk 12 | PHI @ DAL | PHI 18.8-26.8 DAL | **PHI 39-38 DAL** | ❌ DAL | ⚪ PASS | ⚪ PASS |
+| Wk 12 | SEA @ SF | SEA 20.3-27.9 SF | **SEA 17-20 SF** | ✅ SF | ➖ SF -3.0 | ❌ 💎O 43.5 |
+| Wk 12 | TEN @ JAX | TEN 19.6-28.7 JAX | **TEN 20-37 JAX** | ✅ JAX | ❌ 🔥TEN +14.0 | ⚪ PASS |
+| Wk 12 | WAS @ ARI | WAS 22.5-21.6 ARI | **WAS 27-17 ARI** | ✅ WAS | ❌ 💎ARI +6.5 | ✅ 🔥O 41.5 |
 | Wk 11 | ARI @ KC | ARI 18.9-27.2 KC | **ARI 7-34 KC** | ✅ KC | ❌ 💎ARI +15.5 | ✅ 🔥O 40.5 |
 | Wk 11 | BAL @ CAR | BAL 19.8-23.0 CAR | **BAL 33-35 CAR** | ✅ CAR | ⚪ PASS | ⚪ PASS |
-| Wk 11 | CIN @ WAS | CIN 28.5-19.4 WAS | **CIN 20-22 WAS** | ❌ CIN | ❌ 👉CIN -6.0 | ✅ 🔥U 54.5 |
-| Wk 11 | IND @ HOU | IND 18.3-24.5 HOU | **IND 3-26 HOU** | ✅ HOU | ❌ 🔥IND +10.0 | ✅ 👉U 44.5 |
-| Wk 11 | JAX @ NYG | JAX 26.8-20.4 NYG | **JAX 18-23 NYG** | ❌ JAX | ⚪ PASS | ⚪ PASS |
-| Wk 11 | LV @ DEN | LV 16.3-28.3 DEN | **LV 24-38 DEN** | ✅ DEN | ⚪ PASS | ✅ 👉O 41.5 |
-| Wk 11 | MIA @ BUF | MIA 14.0-29.3 BUF | **MIA 9-26 BUF** | ✅ BUF | ⚪ PASS | ✅ 👉U 45.5 |
-| Wk 11 | MIN @ SF | MIN 18.0-28.3 SF | **MIN 10-35 SF** | ✅ SF | ✅ 💎SF -4.5 | ⚪ PASS |
-| Wk 11 | NO @ CHI | NO 16.6-27.3 CHI | **NO 13-21 CHI** | ✅ CHI | ⚪ PASS | ✅ 👉U 47.5 |
-| Wk 11 | NYJ @ LAC | NYJ 24.7-17.5 LAC | **NYJ 27-24 LAC** | ✅ 🐶NYJ | ✅ 💎NYJ +3.0 | ⚪ PASS |
-| Wk 11 | PIT @ PHI | PIT 21.6-19.7 PHI | **PIT 16-19 PHI** | ❌ PIT | ⚪ PASS | ❌ 👉O 37.5 |
-| Wk 11 | TB @ DET | TB 18.8-25.9 DET | **TB 21-31 DET** | ✅ DET | ✅ 🔥DET -3.5 | ❌ 👉U 48.5 |
