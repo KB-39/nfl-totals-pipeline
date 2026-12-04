@@ -6,7 +6,6 @@ import config
 from live_rosters import get_live_starters
 
 def format_spread_team(team, home, spread_line):
-    """Canonical nflfastR spread_line (>0 = home favored) to clean team-relative display."""
     if pd.isna(spread_line):
         return "No Line"
     if spread_line == 0:
@@ -28,6 +27,23 @@ def format_kickoff_cst(weekday, gametime):
         return f"{day_str} {disp_hh}:{mm:02d}{ampm}".strip()
     except Exception:
         return day_str
+
+def format_weather_badge(row):
+    if row.get('is_dome') == 1:
+        return "🏟️"
+    parts = []
+    temp = row.get('temp')
+    wind = row.get('wind')
+    precip = row.get('precip', 0.0)
+    if pd.notnull(precip) and precip >= 0.03:
+        parts.append("❄️" if (pd.notnull(temp) and temp <= 33) else "🌧️")
+    if pd.notnull(temp) and temp <= 36:
+        parts.append(f"🥶{int(round(temp))}°")
+    elif pd.notnull(temp):
+        parts.append(f"🌤️{int(round(temp))}°")
+    if pd.notnull(wind) and wind >= 12:
+        parts.append(f"💨{int(round(wind))}")
+    return " ".join(parts) if parts else "🌤️"
 
 def wrap_collapsible_sections(scoring_md):
     lines = scoring_md.splitlines()
@@ -53,7 +69,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.2 Master Dashboard...")
+    print("Generating v4.0 Master Dashboard (Live Weather + Pass/Rush + QB Delta)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp):
@@ -125,12 +141,8 @@ def generate_master_signals():
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
-        away_qb = row.get('away_qb_display', live_starters.get(away, ''))
-        home_qb = row.get('home_qb_display', live_starters.get(home, ''))
-
-        # Standardize Low Snaps label
-        away_qb_clean = str(away_qb).replace("(DEBUT)", "(Low Snaps)")
-        home_qb_clean = str(home_qb).replace("(DEBUT)", "(Low Snaps)")
+        away_qb = str(row.get('away_qb_display', live_starters.get(away, ''))).replace("(DEBUT)", "(Low Snaps)")
+        home_qb = str(row.get('home_qb_display', live_starters.get(home, ''))).replace("(DEBUT)", "(Low Snaps)")
 
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
@@ -141,14 +153,12 @@ def generate_master_signals():
         away_flag, home_flag = "", ""
         if sched_away and config.normalize_qb(live_starters.get(away, '')) != sched_away:
             away_flag = " ⚠️"
-            qb_alerts.append(f"- **{away}:** Live roster has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
+            qb_alerts.append(f"- **{away}:** Live consensus has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
         if sched_home and config.normalize_qb(live_starters.get(home, '')) != sched_home:
             home_flag = " ⚠️"
-            qb_alerts.append(f"- **{home}:** Live roster has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
+            qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        is_dome = row.get('is_dome') == 1
-        is_windy = pd.notnull(row.get('wind')) and row.get('wind') >= 12
-        env_badge = "🏟️" if is_dome else (f"💨{int(round(row['wind']))}" if is_windy else "🌤️")
+        env_badge = format_weather_badge(row)
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
@@ -166,7 +176,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVES
+        # 2. SPREAD DECISION
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -187,10 +197,10 @@ def generate_master_signals():
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb_clean if pick_team == away else home_qb_clean
+                dog_qb = away_qb if pick_team == away else home_qb
                 stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
                 snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
-                if "(Low Snaps)" in str(dog_qb) or "(DEBUT)" in str(dog_qb) or snaps < 150:
+                if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
                     blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
@@ -232,7 +242,7 @@ def generate_master_signals():
             total_call = "No Line"
 
         sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb_clean}{away_flag}) @ {home} ({home_qb_clean}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
 
         if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
@@ -244,14 +254,14 @@ def generate_master_signals():
     high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.2 Hardened) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v4.0) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🥶`/`💨`/`🌧️` Live Weather\n\n"
 
     if sharp_alerts:
         dashboard += "### 🚨 Sharp Market Move Alerts (Major Line Swings)\n" + "\n".join(sharp_alerts) + "\n\n"
     if qb_alerts:
-        dashboard += "### ⚠️ QB Mismatch Alert (Live Roster vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
+        dashboard += "### ⚠️ QB Mismatch Alert (Live Consensus vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
     if primetime_spotlight:
         dashboard += f"## 🚨 Featured Games Today ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
 
@@ -294,13 +304,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.2 Hardened Syndicate Architecture\n"
-        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Opponent-Adjusted EPA • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
+        "### ⚙️ v4.0 Structural Architecture\n"
+        "- **Core Engine:** Pass/Rush Opponent-Adjusted Splits • `qb_delta` Immediate Backup Adjustments • Live Open-Meteo Kickoff Weather • ESPN+Sleeper QB Consensus • Season-Blocked CV Ridge + GBT Ensemble.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.2 Hardened README.md updated successfully!")
+    print("v4.0 Master README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
