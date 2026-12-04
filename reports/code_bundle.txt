@@ -163,7 +163,6 @@ import os
 import config
 
 def load_canonical_schedules():
-    """Loads schedules directly from NFLVerse repository releases, bypassing defunct habitatring.com URL."""
     sources = [
         "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
         "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
@@ -180,7 +179,6 @@ def load_canonical_schedules():
 
 def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
-    
     raw_scheds = load_canonical_schedules()
     schedules = raw_scheds[raw_scheds['season'].isin(config.DATA_YEARS)].copy()
     schedules = schedules[schedules['game_type'] == 'REG'].copy()
@@ -188,11 +186,11 @@ def build_dataset():
     
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
-        'gameday', 'weekday', 'gametime', 'location',
+        'gameday', 'weekday', 'gametime', 'location', 'div_game',
         'home_team', 'away_team', 'home_score', 'away_score', 
         'home_rest', 'away_rest',
         'home_qb_name', 'away_qb_name',
-        'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
+        'roof', 'temp', 'wind', 'total_line', 'spread_line', config.TARGET_COL
     ]
     existing_cols = [c for c in sched_cols if c in schedules.columns]
     schedules = schedules[existing_cols]
@@ -213,14 +211,13 @@ def build_dataset():
     pbp = pd.concat(pbp_list, ignore_index=True)
 
     valid_plays = pbp[pbp['play_type'].isin(['pass', 'run'])].copy()
-    valid_plays['is_early_down'] = valid_plays['down'].isin([1.0, 2.0])
     valid_plays['is_explosive'] = (valid_plays['yards_gained'] >= 20).astype(int)
     valid_plays['in_redzone'] = valid_plays['yardline_100'] <= 20
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # Offensive Statistics
-    print("Aggregating Garbage-Time Filtered Offensive Metrics...")
+    # 1. Offensive Pass / Rush Splits + Pace / Explosives / Red Zone
+    print("Aggregating v4.0 Pass/Rush Split Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
     
@@ -229,22 +226,24 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
-        early_downs = comp[comp['is_early_down']]
+        
+        pass_plays = comp[comp['play_type'] == 'pass']
+        rush_plays = comp[comp['play_type'] == 'run']
         rz_plays = comp[comp['in_redzone']]
             
         off_stats.append({
             'game_id': game_id,
             'team': team,
-            'off_epa_per_play': comp['epa'].mean(),
+            'off_pass_epa': pass_plays['epa'].mean() if len(pass_plays) > 0 else 0.0,
+            'off_rush_epa': rush_plays['epa'].mean() if len(rush_plays) > 0 else 0.0,
             'off_snaps': snaps,
-            'off_early_down_success_rate': early_downs['success'].mean() if len(early_downs) > 0 else 0.0,
             'off_explosive_rate': comp['is_explosive'].mean(),
             'off_redzone_td_rate': rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # Symmetrical Defensive Statistics
-    print("Aggregating Symmetrical Defensive Metrics...")
+    # 2. Defensive Pass / Rush Splits + Explosives / Red Zone Allowed
+    print("Aggregating v4.0 Pass/Rush Split Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
     
@@ -252,20 +251,24 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
+        
+        pass_def = comp[comp['play_type'] == 'pass']
+        rush_def = comp[comp['play_type'] == 'run']
         rz_def = comp[comp['in_redzone']]
         
         def_stats.append({
             'game_id': game_id,
             'team': team,
-            'def_epa_per_play': comp['epa'].mean(),
+            'def_pass_epa': pass_def['epa'].mean() if len(pass_def) > 0 else 0.0,
+            'def_rush_epa': rush_def['epa'].mean() if len(rush_def) > 0 else 0.0,
             'def_explosive_rate': comp['is_explosive'].mean(),
             'def_redzone_td_rate': rz_def['touchdown'].mean() if len(rz_def) > 0 else 0.0
         })
     def_stats_df = pd.DataFrame(def_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # Individual QB Stats
-    print("Extracting competitive quarterback efficiency...")
+    # 3. Individual QB Stats
+    print("Extracting competitive quarterback passing efficiency...")
     pbp_pass = valid_plays[(valid_plays['play_type'] == 'pass') & (valid_plays['posteam'].notnull()) & (valid_plays['passer_player_name'].notnull())]
     
     qb_game_stats = []
@@ -289,7 +292,7 @@ def build_dataset():
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"Datasets successfully saved to {config.DATA_DIR}/ without defunct habitatring dependency.")
+    print(f"v4.0 Pass/Rush datasets saved cleanly to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
@@ -331,7 +334,7 @@ def compute_causal_damped_ewm(team_df, cols, span, anchors_by_season, decay=0.35
     return team_df
 
 def build_features():
-    print("Building v3.2 Causal Features (Per-Season QB Baseline, Zero Leakage)...")
+    print("Building v4.0 Pass/Rush Split Features + QB Delta + Temp/Wind Parity...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -340,29 +343,46 @@ def build_features():
     stats = pd.read_csv(stats_path)
     qb_stats = pd.read_csv(qb_path)
 
-    live_cache = os.path.join(config.DATA_DIR, 'live_starters.json')
-    if os.path.exists(live_cache):
-        os.remove(live_cache)
+    # Clear live API caches at start of run
+    for cache_file in ['live_starters.json', 'live_weather.json']:
+        cp = os.path.join(config.DATA_DIR, cache_file)
+        if os.path.exists(cp):
+            os.remove(cp)
 
-    # Stadium & Weather
+    # Stadium, Dome, Temp & Wind (Save outdoor training medians for Open-Meteo fallback)
     if 'roof' in schedules.columns:
         schedules['is_dome'] = schedules['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
         schedules['is_dome'] = 0
 
-    train_wind_med = 5.0
+    train_wind_med, train_temp_med = 6.0, 58.0
     if 'wind' in schedules.columns:
         schedules['wind'] = pd.to_numeric(schedules['wind'], errors='coerce')
         schedules.loc[schedules['is_dome'] == 1, 'wind'] = 0.0
-        med = schedules[schedules['season'].isin(config.TRAIN_YEARS)]['wind'].median()
-        if pd.notnull(med):
-            train_wind_med = float(med)
+        w_med = schedules[(schedules['season'].isin(config.TRAIN_YEARS)) & (schedules['is_dome'] == 0)]['wind'].median()
+        if pd.notnull(w_med): train_wind_med = float(w_med)
         schedules['wind'] = schedules['wind'].fillna(train_wind_med)
     else:
         schedules['wind'] = 0.0
 
+    if 'temp' in schedules.columns:
+        schedules['temp'] = pd.to_numeric(schedules['temp'], errors='coerce')
+        schedules.loc[schedules['is_dome'] == 1, 'temp'] = 70.0
+        t_med = schedules[(schedules['season'].isin(config.TRAIN_YEARS)) & (schedules['is_dome'] == 0)]['temp'].median()
+        if pd.notnull(t_med): train_temp_med = float(t_med)
+        schedules['temp'] = schedules['temp'].fillna(train_temp_med)
+    else:
+        schedules['temp'] = 65.0
+
     with open(os.path.join(config.MODEL_DIR, 'wind_med.pkl'), 'wb') as f:
         pickle.dump(train_wind_med, f)
+    with open(os.path.join(config.MODEL_DIR, 'temp_med.pkl'), 'wb') as f:
+        pickle.dump(train_temp_med, f)
+
+    if 'div_game' in schedules.columns:
+        schedules['div_game'] = pd.to_numeric(schedules['div_game'], errors='coerce').fillna(0).astype(int)
+    else:
+        schedules['div_game'] = 0
 
     for col in ['home_rest', 'away_rest']:
         if col in schedules.columns:
@@ -377,12 +397,12 @@ def build_features():
     qb_stats = pd.merge(qb_stats, game_info[['game_id', 'season', 'week']], on='game_id', how='inner').sort_values(by=['season', 'week'])
 
     raw_cols = [
-        'off_epa_per_play', 'off_snaps', 'off_early_down_success_rate',
+        'off_pass_epa', 'off_rush_epa', 'off_snaps',
         'off_explosive_rate', 'off_redzone_td_rate',
-        'def_epa_per_play', 'def_explosive_rate', 'def_redzone_td_rate'
+        'def_pass_epa', 'def_rush_epa',
+        'def_explosive_rate', 'def_redzone_td_rate'
     ]
     
-    # Causal Offseason Anchors per Season (Only using seasons < Y)
     all_seasons = sorted(stats['season'].unique())
     anchors_by_season = {}
     for y in all_seasons:
@@ -399,55 +419,50 @@ def build_features():
         pass1_list.append(td)
     stats_p1 = pd.concat(pass1_list).sort_values(by=['season', 'week'])
 
-    # Pass 2: Causal Opponent-Adjusted EPA
-    opp_lookup = stats_p1[['game_id', 'team', 'rolling_off_epa_per_play', 'rolling_def_epa_per_play']].rename(columns={
+    # Pass 2: Separate Opponent-Adjusted Pass & Rush EPA
+    opp_lookup = stats_p1[['game_id', 'team', 'rolling_off_pass_epa', 'rolling_off_rush_epa', 'rolling_def_pass_epa', 'rolling_def_rush_epa']].rename(columns={
         'team': 'opponent',
-        'rolling_off_epa_per_play': 'opp_pre_off_epa',
-        'rolling_def_epa_per_play': 'opp_pre_def_epa'
+        'rolling_off_pass_epa': 'opp_pre_pass_off',
+        'rolling_off_rush_epa': 'opp_pre_rush_off',
+        'rolling_def_pass_epa': 'opp_pre_pass_def',
+        'rolling_def_rush_epa': 'opp_pre_rush_def'
     })
     stats_adj = pd.merge(stats_p1, opp_lookup, on=['game_id', 'opponent'], how='left')
-    stats_adj['season_off_anc'] = stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['off_epa_per_play'])
-    stats_adj['season_def_anc'] = stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['def_epa_per_play'])
-    stats_adj['opp_pre_off_epa'] = stats_adj['opp_pre_off_epa'].fillna(stats_adj['season_off_anc'])
-    stats_adj['opp_pre_def_epa'] = stats_adj['opp_pre_def_epa'].fillna(stats_adj['season_def_anc'])
+    for c, col_anc in [('opp_pre_pass_off', 'off_pass_epa'), ('opp_pre_rush_off', 'off_rush_epa'),
+                       ('opp_pre_pass_def', 'def_pass_epa'), ('opp_pre_rush_def', 'def_rush_epa')]:
+        s_anc = stats_adj['season'].map(lambda y: anchors_by_season[int(y)][col_anc])
+        stats_adj[c] = stats_adj[c].fillna(s_anc)
 
-    stats_adj['adj_off_epa'] = stats_adj['off_epa_per_play'] - (stats_adj['opp_pre_def_epa'] - stats_adj['season_def_anc'])
-    stats_adj['adj_def_epa'] = stats_adj['def_epa_per_play'] - (stats_adj['opp_pre_off_epa'] - stats_adj['season_off_anc'])
+    stats_adj['adj_pass_off_epa'] = stats_adj['off_pass_epa'] - (stats_adj['opp_pre_pass_def'] - stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['def_pass_epa']))
+    stats_adj['adj_rush_off_epa'] = stats_adj['off_rush_epa'] - (stats_adj['opp_pre_rush_def'] - stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['def_rush_epa']))
+    stats_adj['adj_pass_def_epa'] = stats_adj['def_pass_epa'] - (stats_adj['opp_pre_pass_off'] - stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['off_pass_epa']))
+    stats_adj['adj_rush_def_epa'] = stats_adj['def_rush_epa'] - (stats_adj['opp_pre_rush_off'] - stats_adj['season'].map(lambda y: anchors_by_season[int(y)]['off_rush_epa']))
 
+    adj_cols = ['adj_pass_off_epa', 'adj_rush_off_epa', 'adj_pass_def_epa', 'adj_rush_def_epa']
     adj_anchors = {
-        int(y): {'adj_off_epa': anchors_by_season[int(y)]['off_epa_per_play'], 'adj_def_epa': anchors_by_season[int(y)]['def_epa_per_play']}
-        for y in all_seasons
+        int(y): {
+            'adj_pass_off_epa': anchors_by_season[int(y)]['off_pass_epa'],
+            'adj_rush_off_epa': anchors_by_season[int(y)]['off_rush_epa'],
+            'adj_pass_def_epa': anchors_by_season[int(y)]['def_pass_epa'],
+            'adj_rush_def_epa': anchors_by_season[int(y)]['def_rush_epa'],
+        } for y in all_seasons
     }
     pass2_list = []
     for _, team_data in stats_adj.groupby('team'):
         td = team_data.sort_values(by=['season', 'week']).copy()
-        td = compute_causal_damped_ewm(td, ['adj_off_epa', 'adj_def_epa'], config.ROLLING_WINDOW, adj_anchors, decay=0.35)
+        td = compute_causal_damped_ewm(td, adj_cols, config.ROLLING_WINDOW, adj_anchors, decay=0.35)
         pass2_list.append(td)
     stats_final = pd.concat(pass2_list)
 
-    all_team_cols = raw_cols + ['adj_off_epa', 'adj_def_epa']
-    rolling_cols = [f'rolling_{c}' for c in all_team_cols]
+    # Clean, Orthogonal Model Features (Drops redundant raw Pass/Rush EPA to avoid collinearity)
+    model_team_cols = [
+        'adj_pass_off_epa', 'adj_rush_off_epa', 'adj_pass_def_epa', 'adj_rush_def_epa',
+        'off_snaps', 'off_explosive_rate', 'off_redzone_td_rate', 'def_explosive_rate', 'def_redzone_td_rate'
+    ]
+    rolling_cols = [f'rolling_{c}' for c in model_team_cols]
     final_team_stats = stats_final[['game_id', 'team'] + rolling_cols].copy()
 
-    # Save Current Live Team Ratings for Projections
-    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
-    upcoming = schedules[schedules['home_score'].isna()]
-    target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
-
-    all_anchors = {int(y): {**anchors_by_season[int(y)], **adj_anchors[int(y)]} for y in all_seasons}
-    all_anchors[target_season] = all_anchors.get(target_season, all_anchors[max(all_anchors.keys())])
-
-    live_rows = []
-    for team, td in stats_final[stats_final['game_id'].isin(completed_ids)].groupby('team'):
-        td = td.sort_values(by=['season', 'week']).copy()
-        dummy = pd.DataFrame([{'team': team, 'season': target_season, 'week': 99, **{c: np.nan for c in all_team_cols}}])
-        td_full = pd.concat([td[['team', 'season', 'week'] + all_team_cols], dummy], ignore_index=True)
-        td_full = compute_causal_damped_ewm(td_full, all_team_cols, config.ROLLING_WINDOW, all_anchors, decay=0.35)
-        last = td_full.iloc[-1]
-        live_rows.append({'team': team, **{f'rolling_{c}': last[f'rolling_{c}'] for c in all_team_cols}})
-    pd.DataFrame(live_rows).to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
-
-    # Strictly Causal Backup QB Baseline Per Season (Fixes 2022 Boundary Leak)
+    # Causal QB Baseline & Individual QB EWMA
     if 'qb_key' not in qb_stats.columns:
         qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
 
@@ -463,31 +478,73 @@ def build_features():
     with open(os.path.join(config.MODEL_DIR, 'qb_baseline.pkl'), 'wb') as f:
         pickle.dump(latest_qb_baseline, f)
 
-    # Strictly Causal QB EWMA
+    completed_ids = set(schedules[schedules['home_score'].notnull()]['game_id'])
     rolling_qb_list, live_qb_rows = [], []
     alpha_qb = 2.0 / (10.0 + 1.0)
     for qk, qb_data in qb_stats.groupby('qb_key'):
         qd = qb_data.sort_values(by=['season', 'week']).copy()
         prior_epas, ewm_val, cum_snaps = [], np.nan, 0
         for _, r in qd.iterrows():
-            current_fallback = baseline_by_season.get(int(r['season']), latest_qb_baseline)
-            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else current_fallback)
+            fb = baseline_by_season.get(int(r['season']), latest_qb_baseline)
+            prior_epas.append(ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else fb)
             if r['game_id'] in completed_ids:
                 ewm_val = r['starter_epa'] if pd.isna(ewm_val) else (alpha_qb * r['starter_epa'] + (1.0 - alpha_qb) * ewm_val)
                 cum_snaps += int(r.get('starter_dropbacks', 30))
         qd['rolling_qb_epa'] = prior_epas
         rolling_qb_list.append(qd)
-
-        live_epa = ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else latest_qb_baseline
-        live_qb_rows.append({'qb_key': qk, 'rolling_qb_epa': live_epa, 'career_snaps': cum_snaps})
+        live_qb_rows.append({'qb_key': qk, 'rolling_qb_epa': ewm_val if (cum_snaps >= 30 and pd.notnull(ewm_val)) else latest_qb_baseline, 'career_snaps': cum_snaps})
 
     pd.DataFrame(live_qb_rows).to_csv(os.path.join(config.DATA_DIR, 'current_qb_ratings.csv'), index=False)
 
-    final_qb_stats = pd.concat(rolling_qb_list)[['game_id', 'team', 'rolling_qb_epa']].copy()
+    # Team Recent QB Efficiency (What QB quality is already baked into the team's trailing Pass EPA)
+    qb_all = pd.concat(rolling_qb_list).sort_values(by=['season', 'week'])
+    team_qb_anc = {int(y): {'starter_epa': anchors_by_season[int(y)]['off_pass_epa']} for y in all_seasons}
+    tqb_list = []
+    for _, tqd in qb_all.groupby('team'):
+        tqd = tqd.sort_values(by=['season', 'week']).copy()
+        tqd = compute_causal_damped_ewm(tqd, ['starter_epa'], config.ROLLING_WINDOW, team_qb_anc, decay=0.35)
+        tqd = tqd.rename(columns={'rolling_starter_epa': 'rolling_team_qb_epa'})
+        tqb_list.append(tqd)
+    qb_merged = pd.concat(tqb_list)
+    qb_merged['rolling_team_qb_epa'] = qb_merged['rolling_team_qb_epa'].fillna(qb_merged['rolling_qb_epa'])
+    qb_merged['rolling_qb_delta'] = qb_merged['rolling_qb_epa'] - qb_merged['rolling_team_qb_epa']
+
+    final_qb_stats = qb_merged[['game_id', 'team', 'rolling_qb_epa', 'rolling_qb_delta']].copy()
     full_game_team = pd.merge(final_team_stats, final_qb_stats, on=['game_id', 'team'], how='left')
     full_game_team['rolling_qb_epa'] = full_game_team['rolling_qb_epa'].fillna(latest_qb_baseline)
+    full_game_team['rolling_qb_delta'] = full_game_team['rolling_qb_delta'].fillna(0.0)
 
-    all_features = rolling_cols + ['rolling_qb_epa']
+    # Save Live Team Ratings + rolling_team_qb_epa + weighted summary for Power Index
+    upcoming = schedules[schedules['home_score'].isna()]
+    target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
+    all_anchors = {int(y): {**anchors_by_season[int(y)], **adj_anchors[int(y)], 'starter_epa': anchors_by_season[int(y)]['off_pass_epa']} for y in all_seasons}
+    all_anchors[target_season] = all_anchors.get(target_season, all_anchors[max(all_anchors.keys())])
+
+    # Compute live team_qb_ewm per team
+    live_tqb = {}
+    for team, tqd in qb_all[qb_all['game_id'].isin(completed_ids)].groupby('team'):
+        tqd = tqd.sort_values(by=['season', 'week']).copy()
+        dummy = pd.DataFrame([{'team': team, 'season': target_season, 'week': 99, 'starter_epa': np.nan}])
+        tqd_full = pd.concat([tqd[['team', 'season', 'week', 'starter_epa']], dummy], ignore_index=True)
+        tqd_full = compute_causal_damped_ewm(tqd_full, ['starter_epa'], config.ROLLING_WINDOW, all_anchors, decay=0.35)
+        live_tqb[team] = float(tqd_full.iloc[-1]['rolling_starter_epa'])
+
+    live_rows = []
+    for team, td in stats_final[stats_final['game_id'].isin(completed_ids)].groupby('team'):
+        td = td.sort_values(by=['season', 'week']).copy()
+        dummy = pd.DataFrame([{'team': team, 'season': target_season, 'week': 99, **{c: np.nan for c in model_team_cols}}])
+        td_full = pd.concat([td[['team', 'season', 'week'] + model_team_cols], dummy], ignore_index=True)
+        td_full = compute_causal_damped_ewm(td_full, model_team_cols, config.ROLLING_WINDOW, all_anchors, decay=0.35)
+        last = td_full.iloc[-1]
+        row_d = {'team': team, **{f'rolling_{c}': last[f'rolling_{c}'] for c in model_team_cols}}
+        row_d['rolling_team_qb_epa'] = live_tqb.get(team, latest_qb_baseline)
+        # Summary Net EPA columns for Power Rankings compatibility
+        row_d['rolling_adj_off_epa'] = 0.65 * row_d['rolling_adj_pass_off_epa'] + 0.35 * row_d['rolling_adj_rush_off_epa']
+        row_d['rolling_adj_def_epa'] = 0.65 * row_d['rolling_adj_pass_def_epa'] + 0.35 * row_d['rolling_adj_rush_def_epa']
+        live_rows.append(row_d)
+    pd.DataFrame(live_rows).to_csv(os.path.join(config.DATA_DIR, 'current_team_ratings.csv'), index=False)
+
+    all_features = rolling_cols + ['rolling_qb_epa', 'rolling_qb_delta']
     model_data = pd.merge(
         schedules, full_game_team, left_on=['game_id', 'home_team'], right_on=['game_id', 'team'], how='inner'
     ).drop(columns=['team']).rename(columns={col: f"home_{col}" for col in all_features})
@@ -499,7 +556,7 @@ def build_features():
     model_data = model_data.dropna(subset=[f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols])
     out_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     model_data.to_csv(out_path, index=False)
-    print(f"Success! v3.2 Causal features saved: {out_path} ({len(model_data)} games)")
+    print(f"Success! v4.0 Pass/Rush + QB Delta features saved: {out_path} ({len(model_data)} games)")
 
 if __name__ == "__main__":
     build_features()
@@ -780,7 +837,8 @@ import pandas as pd
 import config
 
 TEAM_ALIAS = {'LAR': 'LA', 'WSH': 'WAS', 'JAC': 'JAX'}
-UNAVAILABLE_INJURY = {'out', 'doubtful', 'ir', 'pup', 'sus', 'cov', 'nfi'}
+ESPN_ALIAS = {'WSH': 'WAS', 'JAC': 'JAX', 'LAR': 'LA'}
+UNAVAILABLE_INJURY = {'out', 'doubtful', 'ir', 'pup', 'sus', 'cov', 'nfi', 'injured reserve'}
 UNAVAILABLE_STATUS = {'injured reserve', 'physically unable to perform', 'suspended', 'inactive', 'non-football injury'}
 
 def format_qb_display(full_name):
@@ -793,12 +851,35 @@ def format_qb_display(full_name):
         return f"{first_char}.{parts[-1]}"
     return parts[0] if parts else None
 
+def fetch_espn_qb_injuries():
+    """Pulls live QB injury statuses directly from ESPN's free public injury endpoint."""
+    flagged = {}  # qb_norm_key -> status ('out', 'questionable', 'doubtful', 'ir')
+    try:
+        url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+        req = urllib.request.Request(url, headers={"User-Agent": "NFL-Quant-Pipeline/4.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        for team_block in data.get('injuries', []):
+            for inj in team_block.get('injuries', []):
+                athlete = inj.get('athlete', {})
+                pos = athlete.get('position', {}).get('abbreviation', '')
+                if pos == 'QB':
+                    name = athlete.get('displayName', '')
+                    status = str(inj.get('status', '')).strip().lower()
+                    qk = config.normalize_qb(name)
+                    if qk and status:
+                        flagged[qk] = status
+    except Exception as e:
+        print(f"ESPN injury cross-check unavailable ({e}).")
+    return flagged
+
 def get_live_starters(schedules_df=None):
     """
-    Resolves current QB1 for all 32 teams:
-    1. Free live Sleeper NFL API (skips Out/Doubtful/IR QBs & promotes QB2 automatically)
-    2. Fallback to schedules.csv if needed
-    3. Fallback to config.OFFICIAL_STARTERS
+    3-Layer Consensus QB Resolver:
+    1. Sleeper NFL API + ESPN Injury API (excludes Out/IR/Doubtful QBs)
+    2. Schedule override check: if Sleeper QB1 has ANY injury flag (e.g. Questionable)
+       and schedules.csv names a different healthy starter (e.g. DJ Uiagalelei), promote schedule starter!
+    3. Fallback to schedules / config.OFFICIAL_STARTERS
     """
     cache_path = os.path.join(config.DATA_DIR, 'live_starters.json')
     if os.path.exists(cache_path):
@@ -811,13 +892,14 @@ def get_live_starters(schedules_df=None):
             pass
 
     starters = dict(config.OFFICIAL_STARTERS)
+    espn_inj = fetch_espn_qb_injuries()
+    sleeper_flagged = {}  # team -> injury_status of selected QB
 
-    # Layer 1: Live Sleeper API (free, keyless, read-only)
     try:
-        print("Syncing live QB depth charts & injury statuses from Sleeper NFL API...")
+        print("Syncing live QB depth charts + ESPN injury cross-check...")
         req = urllib.request.Request(
             "https://api.sleeper.app/v1/players/nfl",
-            headers={"User-Agent": "NFL-Quant-Pipeline/3.0"}
+            headers={"User-Agent": "NFL-Quant-Pipeline/4.0"}
         )
         with urllib.request.urlopen(req, timeout=25) as resp:
             players = json.loads(resp.read().decode('utf-8'))
@@ -831,39 +913,52 @@ def get_live_starters(schedules_df=None):
                 continue
             team = TEAM_ALIAS.get(raw_team, raw_team)
 
+            name = p.get('full_name') or f"{p.get('first_name', '')} {p.get('last_name', '')}".strip()
+            short_name = format_qb_display(name)
+            qkey = config.normalize_qb(name)
+
             inj = str(p.get('injury_status') or '').strip().lower()
             stat = str(p.get('status') or '').strip().lower()
-            if inj in UNAVAILABLE_INJURY or stat in UNAVAILABLE_STATUS:
+            espn_stat = espn_inj.get(qkey, '')
+
+            if inj in UNAVAILABLE_INJURY or stat in UNAVAILABLE_STATUS or espn_stat in UNAVAILABLE_INJURY:
                 continue
             if p.get('active') is False:
                 continue
 
             order = p.get('depth_chart_order')
             order_rank = int(order) if isinstance(order, (int, float)) or (isinstance(order, str) and order.isdigit()) else 99
-            name = p.get('full_name') or f"{p.get('first_name', '')} {p.get('last_name', '')}".strip()
-            short_name = format_qb_display(name)
+            any_inj = inj or espn_stat
             if short_name:
-                team_qbs.setdefault(team, []).append((order_rank, short_name))
+                team_qbs.setdefault(team, []).append((order_rank, short_name, any_inj))
 
-        updated_count = 0
         for team, candidates in team_qbs.items():
             candidates.sort(key=lambda x: x[0])
-            best_qb = candidates[0][1]
-            if starters.get(team) != best_qb:
-                print(f" -> 🔄 LIVE ROSTER UPDATE ({team}): {starters.get(team)} -> {best_qb}")
-            starters[team] = best_qb
-            updated_count += 1
-        print(f"Live API synced {updated_count} teams cleanly.")
+            starters[team] = candidates[0][1]
+            sleeper_flagged[team] = candidates[0][2]
 
     except Exception as e:
-        print(f"Sleeper API unavailable ({e}). Falling back to schedules/config.")
-        if schedules_df is not None:
-            unplayed = schedules_df[schedules_df['home_score'].isna()]
-            for _, row in unplayed.iterrows():
-                hq = format_qb_display(row.get('home_qb_name'))
-                aq = format_qb_display(row.get('away_qb_name'))
-                if hq: starters[row['home_team']] = hq
-                if aq: starters[row['away_team']] = aq
+        print(f"Sleeper API unavailable ({e}). Using schedule/config fallback.")
+
+    # Cross-check against schedules.csv for unplayed games (catches LAC Herbert -> DJ Uiagalelei)
+    if schedules_df is not None:
+        unplayed = schedules_df[schedules_df['home_score'].isna()]
+        for _, row in unplayed.iterrows():
+            for t_col, q_col in [('home_team', 'home_qb_name'), ('away_team', 'away_qb_name')]:
+                t = row[t_col]
+                sched_qb = format_qb_display(row.get(q_col))
+                if not sched_qb:
+                    continue
+                curr_qb = starters.get(t, '')
+                curr_key = config.normalize_qb(curr_qb)
+                sched_key = config.normalize_qb(sched_qb)
+                if curr_key != sched_key:
+                    # If Sleeper QB1 has ANY injury flag (Questionable, etc.) or schedule QB is healthy while Sleeper QB is flagged
+                    curr_inj = sleeper_flagged.get(t, '') or espn_inj.get(curr_key, '')
+                    sched_inj = espn_inj.get(sched_key, '')
+                    if curr_inj and sched_inj not in UNAVAILABLE_INJURY:
+                        print(f" -> 🔄 CROSS-CHECK QB PROMOTION ({t}): {curr_qb} ({curr_inj}) -> {sched_qb}")
+                        starters[t] = sched_qb
 
     if 'LA' in starters:
         starters['LAR'] = starters['LA']
@@ -873,7 +968,6 @@ def get_live_starters(schedules_df=None):
             json.dump(starters, f)
     except Exception:
         pass
-
     return starters
 
 
@@ -891,14 +985,14 @@ from sklearn.metrics import mean_squared_error
 import config
 
 def train_and_evaluate():
-    print("Training v3.2 Totals Model (Season-Blocked CV + Model Pure Residual Curve)...")
+    print("Training v4.0 Totals Model (Pass/Rush Splits + QB Delta + Temp/Wind/Div)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
     feature_cols = [
         col for col in df.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ] + ['is_dome', 'wind', 'home_rest', 'away_rest']
+    ] + ['is_dome', 'wind', 'temp', 'div_game', 'home_rest', 'away_rest']
     feature_cols = [c for c in feature_cols if c in df.columns]
     
     df = df[df[config.TARGET_COL].notnull()].copy()
@@ -909,7 +1003,6 @@ def train_and_evaluate():
     groups = train_df['season'].values
     gkf = GroupKFold(n_splits=len(np.unique(groups)))
 
-    # 1. Causal Alpha Selection on Wide Grid
     alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0]
     best_alpha, best_ridge_mse, best_oof_ridge = alphas[0], float('inf'), None
     for a in alphas:
@@ -919,7 +1012,6 @@ def train_and_evaluate():
         if mse < best_ridge_mse:
             best_ridge_mse, best_alpha, best_oof_ridge = mse, a, oof
 
-    # 2. Empirically Learned Ensemble Weights
     gbt = HistGradientBoostingRegressor(
         max_depth=3, learning_rate=0.03, max_iter=150,
         min_samples_leaf=40, l2_regularization=10.0, random_state=42
@@ -936,9 +1028,8 @@ def train_and_evaluate():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     ensemble = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     ensemble.fit(X_train, y_train)
-    print(f" -> Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
+    print(f" -> v4.0 Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
-    # True Empirical Residual Standard Deviation (Zero Guessed Multipliers)
     total_std = float(np.std(y_train - oof_preds, ddof=1))
 
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
@@ -946,11 +1037,10 @@ def train_and_evaluate():
     with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f:
         pickle.dump(total_std, f)
 
-    # 3. Evaluate on Holdout
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v3.2 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.0 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
@@ -966,20 +1056,20 @@ def train_and_evaluate():
     mkt_mask = test_df['total_line'].notnull()
     mkt_rmse = np.sqrt(mean_squared_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'total_line'])) if mkt_mask.any() else np.nan
 
-    report = f"""# v3.2 Ensemble Totals Model Evaluation
+    report = f"""# v4.0 Pass/Rush Split Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
 - **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **Empirical Residual STD:** `{total_std:.2f}` points (Model Pure Predictive Error)
+- **Empirical Residual STD:** `{total_std:.2f}` points
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
 | **RidgeCV Only** | {ridge_rmse:.4f} |
-| **v3.2 Learned Ensemble** | **{ens_rmse:.4f}** |
+| **v4.0 Learned Ensemble** | **{ens_rmse:.4f}** |
 | **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
 **Improvement over Baseline:** {rmse_imp:+.4f} points per game.
@@ -992,7 +1082,7 @@ def train_and_evaluate():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v3.2 evaluation written: {report_path}")
+    print(f"Totals v4.0 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
@@ -1053,9 +1143,10 @@ import pickle
 from scipy.stats import norm
 import config
 from live_rosters import get_live_starters
+from weather_api import fetch_live_weather
 
 def generate_projections():
-    print("Generating v3.2 Totals Projections (Model Pure Residual Curve)...")
+    print("Generating v4.0 Totals (Live Weather + Pass/Rush Splits + QB Delta)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1063,6 +1154,7 @@ def generate_projections():
     std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
+    temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
     if not os.path.exists(model_path) or not os.path.exists(std_path):
         import model as totals_model
@@ -1075,6 +1167,7 @@ def generate_projections():
     with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
+    with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
 
     output_cols = [
         'game_id', 'season', 'week', 'away_team', 'home_team', 
@@ -1089,18 +1182,17 @@ def generate_projections():
         pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
         return
 
-    # Environment & Rest (Exact Train/Serve Imputation Parity)
-    if 'roof' in upcoming_games.columns:
-        upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
-    else:
-        upcoming_games['is_dome'] = 0
+    # 1. Fetch Live Kickoff Weather Forecasts via Open-Meteo
+    w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
+    upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
+    upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
+    upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
+    upcoming_games['precip'] = [float(w_map[g]['precip']) for g in upcoming_games['game_id']]
 
-    if 'wind' in upcoming_games.columns:
-        upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
-        upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(train_wind_med)
+    if 'div_game' in upcoming_games.columns:
+        upcoming_games['div_game'] = pd.to_numeric(upcoming_games['div_game'], errors='coerce').fillna(0).astype(int)
     else:
-        upcoming_games['wind'] = 0.0
+        upcoming_games['div_game'] = 0
 
     for col in ['home_rest', 'away_rest']:
         if col in upcoming_games.columns:
@@ -1108,25 +1200,34 @@ def generate_projections():
         else:
             upcoming_games[col] = 7.0
 
-    # Live Auto-Synced QB Lookup using Exact Training QB EWMA Table
+    # 2. Live 3-Layer Consensus QB Lookup + QB Delta Calculation
     live_starters = get_live_starters(schedules)
     qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
     qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
     current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels, qb_snaps = [], [], []
+    qb_ratings, qb_deltas, qb_labels, qb_snaps = [], [], [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
         snaps = int(qb_snaps_map.get(qkey, 0))
         epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        team_qb_base = float(row.get('rolling_team_qb_epa', epa))
+        if pd.isna(team_qb_base): team_qb_base = epa
         qb_ratings.append(epa)
+        qb_deltas.append(epa - team_qb_base)
         qb_snaps.append(snaps)
-        qb_labels.append(f"{disp_name} (DEBUT)" if snaps < 30 else disp_name)
+        qb_labels.append(f"{disp_name} (Low Snaps)" if snaps < 30 else disp_name)
 
     current_df['rolling_qb_epa'] = qb_ratings
+    current_df['rolling_qb_delta'] = qb_deltas
     current_df['qb_display'] = qb_labels
     current_df['qb_snaps'] = qb_snaps
+
+    # Drop helper columns before Home/Away merge
+    helper_cols = [c for c in ['rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
+    if helper_cols:
+        current_df = current_df.drop(columns=helper_cols)
 
     rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
@@ -1139,8 +1240,6 @@ def generate_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(model.feature_names_in_)
-    
-    # Strict Non-Tautological Schema Contract
     missing = set(model_features) - set(proj_data.columns)
     assert not missing, f"Missing model features in project.py: {missing}"
     assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (project.py)"
@@ -1149,7 +1248,6 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Model Pure Predictive Error Curve (using empirical total_std)
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -1169,7 +1267,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v3.2 Totals saved to {out_path} (std={total_std:.2f})")
+    print(f"Success! v4.0 Totals saved to {out_path} (std={total_std:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1226,68 +1324,70 @@ if __name__ == "__main__":
 
 
 ==================== FILE: reports/model_evaluation.md ====================
-# v3.2 Ensemble Totals Model Evaluation
+# v4.0 Pass/Rush Split Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (180 games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
-- **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
+- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `1.00`) + Regularized GBT (weight `0.00`)
+- **Empirical Residual STD:** `13.32` points
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | 14.4078 |
-| **RidgeCV Only** | 14.0180 |
-| **v3.2 Learned Ensemble** | **13.9600** |
+| **RidgeCV Only** | 14.0165 |
+| **v4.0 Learned Ensemble** | **14.0165** |
 | **Market Closing Total (Reference)** | 13.2008 |
 
-**Improvement over Baseline:** +0.4478 points per game.
+**Improvement over Baseline:** +0.3913 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
-- **home_rolling_off_epa_per_play:** +0.4101
-- **home_rolling_off_snaps:** +0.1495
-- **home_rolling_off_early_down_success_rate:** +0.3776
-- **home_rolling_off_explosive_rate:** +0.0622
-- **home_rolling_off_redzone_td_rate:** +0.4577
-- **home_rolling_def_epa_per_play:** +0.0998
-- **home_rolling_def_explosive_rate:** -0.4021
-- **home_rolling_def_redzone_td_rate:** +0.1780
-- **home_rolling_adj_off_epa:** +0.3464
-- **home_rolling_adj_def_epa:** +0.3300
-- **home_rolling_qb_epa:** +0.7767
-- **away_rolling_off_epa_per_play:** +0.3403
-- **away_rolling_off_snaps:** +0.0662
-- **away_rolling_off_early_down_success_rate:** +0.0880
-- **away_rolling_off_explosive_rate:** +0.3940
-- **away_rolling_off_redzone_td_rate:** +0.0741
-- **away_rolling_def_epa_per_play:** +0.0504
-- **away_rolling_def_explosive_rate:** +0.3134
-- **away_rolling_def_redzone_td_rate:** +0.2605
-- **away_rolling_adj_off_epa:** +0.3692
-- **away_rolling_adj_def_epa:** -0.0334
-- **away_rolling_qb_epa:** +0.3862
-- **is_dome:** +0.5163
-- **wind:** -0.6018
-- **home_rest:** -0.0408
-- **away_rest:** -0.3437
+- **home_rolling_adj_pass_off_epa:** +0.4470
+- **home_rolling_adj_rush_off_epa:** +0.5986
+- **home_rolling_adj_pass_def_epa:** +0.3138
+- **home_rolling_adj_rush_def_epa:** +0.1866
+- **home_rolling_off_snaps:** +0.1832
+- **home_rolling_off_explosive_rate:** +0.1507
+- **home_rolling_off_redzone_td_rate:** +0.4887
+- **home_rolling_def_explosive_rate:** -0.4262
+- **home_rolling_def_redzone_td_rate:** +0.1730
+- **home_rolling_qb_epa:** +0.7256
+- **home_rolling_qb_delta:** +0.3905
+- **away_rolling_adj_pass_off_epa:** +0.3262
+- **away_rolling_adj_rush_off_epa:** +0.4114
+- **away_rolling_adj_pass_def_epa:** +0.0657
+- **away_rolling_adj_rush_def_epa:** -0.0650
+- **away_rolling_off_snaps:** +0.0560
+- **away_rolling_off_explosive_rate:** +0.4502
+- **away_rolling_off_redzone_td_rate:** +0.1044
+- **away_rolling_def_explosive_rate:** +0.2817
+- **away_rolling_def_redzone_td_rate:** +0.2341
+- **away_rolling_qb_epa:** +0.4283
+- **away_rolling_qb_delta:** +0.0686
+- **is_dome:** +0.3891
+- **wind:** -0.6217
+- **temp:** +0.4675
+- **div_game:** -0.3370
+- **home_rest:** -0.0581
+- **away_rest:** -0.3476
 
 
 ==================== FILE: reports/spread_model_evaluation.md ====================
-# v3.2 Ensemble Direct Margin Model Evaluation
+# v4.0 Pass/Rush Split Direct Margin Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (180 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=250.0`, weight `0.75`) + Regularized GBT (weight `0.25`)
-- **Empirical Margin Residual STD:** `12.82` points
+- **Empirical Margin Residual STD:** `12.89` points
 
 ## Mathematical Performance vs. Market Baseline (2026 Holdout)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | 10.85 pts |
-| **v3.2 Learned Ensemble** | **64.8%** | 0.2193 | **9.77 pts** |
+| **v4.0 Learned Ensemble** | **62.6%** | 0.2202 | **9.79 pts** |
 | **Market Closing Spread (Reference)** | 68.2% | 0.2107 | 9.34 pts |
 
 
@@ -1308,7 +1408,6 @@ import config
 from live_rosters import get_live_starters
 
 def format_spread_team(team, home, spread_line):
-    """Canonical nflfastR spread_line (>0 = home favored) to clean team-relative display."""
     if pd.isna(spread_line):
         return "No Line"
     if spread_line == 0:
@@ -1330,6 +1429,23 @@ def format_kickoff_cst(weekday, gametime):
         return f"{day_str} {disp_hh}:{mm:02d}{ampm}".strip()
     except Exception:
         return day_str
+
+def format_weather_badge(row):
+    if row.get('is_dome') == 1:
+        return "🏟️"
+    parts = []
+    temp = row.get('temp')
+    wind = row.get('wind')
+    precip = row.get('precip', 0.0)
+    if pd.notnull(precip) and precip >= 0.03:
+        parts.append("❄️" if (pd.notnull(temp) and temp <= 33) else "🌧️")
+    if pd.notnull(temp) and temp <= 36:
+        parts.append(f"🥶{int(round(temp))}°")
+    elif pd.notnull(temp):
+        parts.append(f"🌤️{int(round(temp))}°")
+    if pd.notnull(wind) and wind >= 12:
+        parts.append(f"💨{int(round(wind))}")
+    return " ".join(parts) if parts else "🌤️"
 
 def wrap_collapsible_sections(scoring_md):
     lines = scoring_md.splitlines()
@@ -1355,7 +1471,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v3.2 Master Dashboard...")
+    print("Generating v4.0 Master Dashboard (Live Weather + Pass/Rush + QB Delta)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp):
@@ -1427,12 +1543,8 @@ def generate_master_signals():
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
-        away_qb = row.get('away_qb_display', live_starters.get(away, ''))
-        home_qb = row.get('home_qb_display', live_starters.get(home, ''))
-
-        # Standardize Low Snaps label
-        away_qb_clean = str(away_qb).replace("(DEBUT)", "(Low Snaps)")
-        home_qb_clean = str(home_qb).replace("(DEBUT)", "(Low Snaps)")
+        away_qb = str(row.get('away_qb_display', live_starters.get(away, ''))).replace("(DEBUT)", "(Low Snaps)")
+        home_qb = str(row.get('home_qb_display', live_starters.get(home, ''))).replace("(DEBUT)", "(Low Snaps)")
 
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
@@ -1443,14 +1555,12 @@ def generate_master_signals():
         away_flag, home_flag = "", ""
         if sched_away and config.normalize_qb(live_starters.get(away, '')) != sched_away:
             away_flag = " ⚠️"
-            qb_alerts.append(f"- **{away}:** Live roster has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
+            qb_alerts.append(f"- **{away}:** Live consensus has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
         if sched_home and config.normalize_qb(live_starters.get(home, '')) != sched_home:
             home_flag = " ⚠️"
-            qb_alerts.append(f"- **{home}:** Live roster has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
+            qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        is_dome = row.get('is_dome') == 1
-        is_windy = pd.notnull(row.get('wind')) and row.get('wind') >= 12
-        env_badge = "🏟️" if is_dome else (f"💨{int(round(row['wind']))}" if is_windy else "🌤️")
+        env_badge = format_weather_badge(row)
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
@@ -1468,7 +1578,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + BLOWOUT GUARDRAIL + SHARP MOVES
+        # 2. SPREAD DECISION
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -1489,10 +1599,10 @@ def generate_master_signals():
             is_dog_pick = (diff < 0 and mkt_margin > 0) or (diff > 0 and mkt_margin < 0)
 
             if is_dog_pick and abs(mkt_margin) >= 7.0:
-                dog_qb = away_qb_clean if pick_team == away else home_qb_clean
+                dog_qb = away_qb if pick_team == away else home_qb
                 stored_snaps = row.get('away_qb_snaps') if pick_team == away else row.get('home_qb_snaps')
                 snaps = int(stored_snaps) if pd.notnull(stored_snaps) else qb_snaps_map.get(config.normalize_qb(dog_qb), 0)
-                if "(Low Snaps)" in str(dog_qb) or "(DEBUT)" in str(dog_qb) or snaps < 150:
+                if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
                     blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
@@ -1534,7 +1644,7 @@ def generate_master_signals():
             total_call = "No Line"
 
         sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb_clean}{away_flag}) @ {home} ({home_qb_clean}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
 
         if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
@@ -1546,14 +1656,14 @@ def generate_master_signals():
     high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v3.2 Hardened) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v4.0) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `⚪ PASS` Fair Line\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🥶`/`💨`/`🌧️` Live Weather\n\n"
 
     if sharp_alerts:
         dashboard += "### 🚨 Sharp Market Move Alerts (Major Line Swings)\n" + "\n".join(sharp_alerts) + "\n\n"
     if qb_alerts:
-        dashboard += "### ⚠️ QB Mismatch Alert (Live Roster vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
+        dashboard += "### ⚠️ QB Mismatch Alert (Live Consensus vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
     if primetime_spotlight:
         dashboard += f"## 🚨 Featured Games Today ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
 
@@ -1596,13 +1706,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v3.2 Hardened Syndicate Architecture\n"
-        "- **Ensemble Engine:** Season-Blocked CV Ridge + Regularized GBT (2022–2025 `REG`) • Opponent-Adjusted EPA • Live Sleeper QB Sync • CI Leakage & Sign Gate.\n"
+        "### ⚙️ v4.0 Structural Architecture\n"
+        "- **Core Engine:** Pass/Rush Opponent-Adjusted Splits • `qb_delta` Immediate Backup Adjustments • Live Open-Meteo Kickoff Weather • ESPN+Sleeper QB Consensus • Season-Blocked CV Ridge + GBT Ensemble.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v3.2 Hardened README.md updated successfully!")
+    print("v4.0 Master README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
@@ -1623,7 +1733,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v3.2 Direct Margin Model (Independent Market Reference)...")
+    print("Training v4.0 Direct Margin Model (Pass/Rush Splits + QB Delta + Temp/Div)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -1632,7 +1742,7 @@ def train_spread_models():
     feature_cols = [
         col for col in df.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ] + ['is_dome', 'wind', 'rest_diff']
+    ] + ['is_dome', 'wind', 'temp', 'div_game', 'rest_diff']
     feature_cols = [c for c in feature_cols if c in df.columns]
 
     train_df = df[df['season'].isin(config.TRAIN_YEARS)].copy()
@@ -1667,7 +1777,7 @@ def train_spread_models():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     margin_ens = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     margin_ens.fit(X_train, y_train)
-    print(f" -> Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
+    print(f" -> v4.0 Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
@@ -1693,7 +1803,7 @@ def train_spread_models():
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v3.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.0 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -1707,7 +1817,6 @@ def train_spread_models():
     model_mae = mean_absolute_error(y_test, test_margin)
     base_mae = mean_absolute_error(y_test, baseline_margin)
 
-    # Independent Market Baseline (Evaluated on Market's Own Residual Variance)
     mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
     if mkt_mask.any():
         mkt_actuals = y_test[mkt_mask]
@@ -1719,7 +1828,7 @@ def train_spread_models():
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v3.2 Ensemble Direct Margin Model Evaluation
+    report = f"""# v4.0 Pass/Rush Split Direct Margin Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
@@ -1731,12 +1840,12 @@ def train_spread_models():
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v3.2 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v4.0 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v3.2 evaluation written: {report_path}")
+    print(f"Spread v4.0 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
@@ -1749,9 +1858,10 @@ import os
 import pickle
 import config
 from live_rosters import get_live_starters
+from weather_api import fetch_live_weather
 
 def generate_spread_projections():
-    print("Generating v3.2 Direct Margin Spreads & Scores...")
+    print("Generating v4.0 Direct Margin Spreads & Scores (Live Weather + Pass/Rush + QB Delta)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1762,6 +1872,7 @@ def generate_spread_projections():
     sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
+    temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
     if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
         import spread_model
@@ -1775,10 +1886,12 @@ def generate_spread_projections():
     with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
+    with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
 
     empty_cols = [
         'game_id', 'season', 'week', 'away_team', 'home_team',
         'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps',
+        'is_dome', 'wind', 'temp', 'precip',
         'projected_fair_total', 'proj_margin', 'proj_home_score', 'proj_away_score',
         'home_win_prob', 'away_win_prob', 'projected_winner', 'win_probability',
         'spread_line', 'spread_diff', 'spread_cover_prob'
@@ -1790,18 +1903,17 @@ def generate_spread_projections():
         pd.DataFrame(columns=empty_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'), index=False)
         return
 
-    # Environment & Rest (Exact Train/Serve Imputation Parity)
-    if 'roof' in upcoming_games.columns:
-        upcoming_games['is_dome'] = upcoming_games['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
-    else:
-        upcoming_games['is_dome'] = 0
+    # 1. Fetch Live Kickoff Weather Forecasts via Open-Meteo
+    w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
+    upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
+    upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
+    upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
+    upcoming_games['precip'] = [float(w_map[g]['precip']) for g in upcoming_games['game_id']]
 
-    if 'wind' in upcoming_games.columns:
-        upcoming_games['wind'] = pd.to_numeric(upcoming_games['wind'], errors='coerce')
-        upcoming_games.loc[upcoming_games['is_dome'] == 1, 'wind'] = 0.0
-        upcoming_games['wind'] = upcoming_games['wind'].fillna(train_wind_med)
+    if 'div_game' in upcoming_games.columns:
+        upcoming_games['div_game'] = pd.to_numeric(upcoming_games['div_game'], errors='coerce').fillna(0).astype(int)
     else:
-        upcoming_games['wind'] = 0.0
+        upcoming_games['div_game'] = 0
 
     for col in ['home_rest', 'away_rest']:
         if col in upcoming_games.columns:
@@ -1810,25 +1922,33 @@ def generate_spread_projections():
             upcoming_games[col] = 7.0
     upcoming_games['rest_diff'] = upcoming_games['home_rest'] - upcoming_games['away_rest']
 
-    # Live Auto-Synced QB Lookup using Exact Training QB EWMA Table
+    # 2. Live 3-Layer Consensus QB Lookup + QB Delta Calculation
     live_starters = get_live_starters(schedules)
     qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
     qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
     current_df['starter_qb'] = current_df['team'].map(live_starters).fillna('Unknown')
-    qb_ratings, qb_labels, qb_snaps = [], [], []
+    qb_ratings, qb_deltas, qb_labels, qb_snaps = [], [], [], []
     for _, row in current_df.iterrows():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
         snaps = int(qb_snaps_map.get(qkey, 0))
         epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        team_qb_base = float(row.get('rolling_team_qb_epa', epa))
+        if pd.isna(team_qb_base): team_qb_base = epa
         qb_ratings.append(epa)
+        qb_deltas.append(epa - team_qb_base)
         qb_snaps.append(snaps)
-        qb_labels.append(f"{disp_name} (DEBUT)" if snaps < 30 else disp_name)
+        qb_labels.append(f"{disp_name} (Low Snaps)" if snaps < 30 else disp_name)
 
     current_df['rolling_qb_epa'] = qb_ratings
+    current_df['rolling_qb_delta'] = qb_deltas
     current_df['qb_display'] = qb_labels
     current_df['qb_snaps'] = qb_snaps
+
+    helper_cols = [c for c in ['rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
+    if helper_cols:
+        current_df = current_df.drop(columns=helper_cols)
 
     rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
 
@@ -1841,8 +1961,6 @@ def generate_spread_projections():
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
     model_features = list(margin_model.feature_names_in_)
-    
-    # Strict Non-Tautological Schema Contract
     missing = set(model_features) - set(proj_data.columns)
     assert not missing, f"Missing model features in spread_project.py: {missing}"
     assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (spread_project.py)"
@@ -1851,12 +1969,11 @@ def generate_spread_projections():
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
-    # Require and load Fair Totals without silent fabrication
     assert os.path.exists(totals_proj_path), "CRITICAL: latest_projections.csv not found! Run project.py first."
     tot_df = pd.read_csv(totals_proj_path)
     assert len(tot_df) > 0, "CRITICAL: latest_projections.csv is empty!"
     proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
-    assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total for upcoming games!"
+    assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total!"
 
     proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
     proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
@@ -1882,7 +1999,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v3.2 spreads saved to {out_csv}")
+    print(f"Success! v4.0 spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
@@ -1952,4 +2069,120 @@ def run_validation_gate():
 
 if __name__ == "__main__":
     run_validation_gate()
+
+
+==================== FILE: weather_api.py ====================
+import urllib.request
+import json
+import os
+import pandas as pd
+import config
+
+# Exact coordinates & stadium roof types for all 32 NFL venues
+STADIUM_COORDS = {
+    'ARI': (33.5276, -112.2626, True),   # State Farm Stadium (Retractable)
+    'ATL': (33.7554, -84.4009, True),    # Mercedes-Benz Stadium (Retractable)
+    'BAL': (39.2780, -76.6227, False),
+    'BUF': (42.7738, -78.7870, False),
+    'CAR': (35.2258, -80.8528, False),
+    'CHI': (41.8623, -87.6167, False),
+    'CIN': (39.0954, -84.5160, False),
+    'CLE': (41.5061, -81.6995, False),
+    'DAL': (32.7473, -97.0945, True),    # AT&T Stadium (Retractable)
+    'DEN': (39.7439, -105.0201, False),
+    'DET': (42.3400, -83.0456, True),    # Ford Field (Dome)
+    'GB':  (44.5013, -88.0622, False),
+    'HOU': (29.6847, -95.4107, True),    # NRG Stadium (Retractable)
+    'IND': (39.7601, -86.1639, True),    # Lucas Oil Stadium (Retractable)
+    'JAX': (30.3239, -81.6373, False),
+    'KC':  (39.0489, -94.4839, False),
+    'LV':  (36.0909, -115.1833, True),   # Allegiant Stadium (Dome)
+    'LAC': (33.9535, -118.3390, True),   # SoFi Stadium (Fixed Canopy)
+    'LA':  (33.9535, -118.3390, True),
+    'LAR': (33.9535, -118.3390, True),
+    'MIA': (25.9580, -80.2389, False),
+    'MIN': (44.9736, -93.2575, True),    # U.S. Bank Stadium (Dome)
+    'NE':  (42.0909, -71.2643, False),
+    'NO':  (29.9511, -90.0812, True),    # Caesars Superdome (Dome)
+    'NYG': (40.8135, -74.0745, False),
+    'NYJ': (40.8135, -74.0745, False),
+    'PHI': (39.9008, -75.1675, False),
+    'PIT': (40.4468, -80.0158, False),
+    'SF':  (37.4033, -121.9694, False),
+    'SEA': (47.5952, -122.3316, False),
+    'TB':  (27.9759, -82.5033, False),
+    'TEN': (36.1665, -86.7713, False),
+    'WAS': (38.9076, -76.8645, False),
+}
+
+def fetch_live_weather(upcoming_df, default_temp=60.0, default_wind=6.0):
+    """Fetches real kickoff-hour weather via Open-Meteo for all outdoor upcoming games."""
+    cache_path = os.path.join(config.DATA_DIR, 'live_weather.json')
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, 'r') as f:
+                cached = json.load(f)
+            if len(cached) >= len(upcoming_df):
+                return cached
+        except Exception:
+            pass
+
+    weather_map = {}
+    print("Fetching real kickoff-hour NFL stadium forecasts from Open-Meteo...")
+    for _, row in upcoming_df.iterrows():
+        gid = row['game_id']
+        home = row['home_team']
+        roof_str = str(row.get('roof', '')).strip().lower()
+        lat, lon, default_dome = STADIUM_COORDS.get(home, (39.0, -94.0, False))
+
+        is_dome = 1 if (roof_str in ('dome', 'closed') or (roof_str == '' and default_dome)) else 0
+        if is_dome == 1:
+            weather_map[gid] = {'is_dome': 1, 'temp': 70.0, 'wind': 0.0, 'precip': 0.0}
+            continue
+
+        gd = str(row.get('gameday', '')).strip()
+        gt = str(row.get('gametime', '13:00')).strip()
+        try:
+            hh, mm = map(int, gt.split(':')[:2])
+            if mm >= 30:
+                hh = (hh + 1) % 24
+            target_iso = f"{gd}T{hh:02d}:00"
+            url = (
+                f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+                f"&hourly=temperature_2m,wind_speed_10m,precipitation"
+                f"&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
+                f"&timezone=America%2FNew_York&forecast_days=14"
+            )
+            req = urllib.request.Request(url, headers={"User-Agent": "NFL-Quant-Pipeline/4.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+
+            times = data.get('hourly', {}).get('time', [])
+            if target_iso in times:
+                idx = times.index(target_iso)
+                t_val = float(data['hourly']['temperature_2m'][idx])
+                w_val = float(data['hourly']['wind_speed_10m'][idx])
+                p_val = float(data['hourly']['precipitation'][idx])
+                weather_map[gid] = {'is_dome': 0, 'temp': t_val, 'wind': w_val, 'precip': p_val}
+                print(f" -> {gid} ({home}): {t_val:.0f}°F, {w_val:.1f} mph wind, {p_val:.2f}\" precip")
+                continue
+        except Exception as e:
+            print(f" -> Weather fallback for {gid}: {e}")
+
+        # Fallback if game >14 days out or API hiccup
+        w_fb = pd.to_numeric(row.get('wind'), errors='coerce')
+        t_fb = pd.to_numeric(row.get('temp'), errors='coerce')
+        weather_map[gid] = {
+            'is_dome': 0,
+            'temp': float(t_fb) if pd.notnull(t_fb) else default_temp,
+            'wind': float(w_fb) if pd.notnull(w_fb) else default_wind,
+            'precip': 0.0
+        }
+
+    try:
+        with open(cache_path, 'w') as f:
+            json.dump(weather_map, f)
+    except Exception:
+        pass
+    return weather_map
 

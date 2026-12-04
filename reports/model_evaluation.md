@@ -1,46 +1,48 @@
-# v3.2 Ensemble Totals Model Evaluation
+# v4.0 Pass/Rush Split Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
 - **Holdout Test Season:** [2026] (180 games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
-- **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
+- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `1.00`) + Regularized GBT (weight `0.00`)
+- **Empirical Residual STD:** `13.32` points
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | 14.4078 |
-| **RidgeCV Only** | 14.0180 |
-| **v3.2 Learned Ensemble** | **13.9600** |
+| **RidgeCV Only** | 14.0165 |
+| **v4.0 Learned Ensemble** | **14.0165** |
 | **Market Closing Total (Reference)** | 13.2008 |
 
-**Improvement over Baseline:** +0.4478 points per game.
+**Improvement over Baseline:** +0.3913 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights
-- **home_rolling_off_epa_per_play:** +0.4101
-- **home_rolling_off_snaps:** +0.1495
-- **home_rolling_off_early_down_success_rate:** +0.3776
-- **home_rolling_off_explosive_rate:** +0.0622
-- **home_rolling_off_redzone_td_rate:** +0.4577
-- **home_rolling_def_epa_per_play:** +0.0998
-- **home_rolling_def_explosive_rate:** -0.4021
-- **home_rolling_def_redzone_td_rate:** +0.1780
-- **home_rolling_adj_off_epa:** +0.3464
-- **home_rolling_adj_def_epa:** +0.3300
-- **home_rolling_qb_epa:** +0.7767
-- **away_rolling_off_epa_per_play:** +0.3403
-- **away_rolling_off_snaps:** +0.0662
-- **away_rolling_off_early_down_success_rate:** +0.0880
-- **away_rolling_off_explosive_rate:** +0.3940
-- **away_rolling_off_redzone_td_rate:** +0.0741
-- **away_rolling_def_epa_per_play:** +0.0504
-- **away_rolling_def_explosive_rate:** +0.3134
-- **away_rolling_def_redzone_td_rate:** +0.2605
-- **away_rolling_adj_off_epa:** +0.3692
-- **away_rolling_adj_def_epa:** -0.0334
-- **away_rolling_qb_epa:** +0.3862
-- **is_dome:** +0.5163
-- **wind:** -0.6018
-- **home_rest:** -0.0408
-- **away_rest:** -0.3437
+- **home_rolling_adj_pass_off_epa:** +0.4470
+- **home_rolling_adj_rush_off_epa:** +0.5986
+- **home_rolling_adj_pass_def_epa:** +0.3138
+- **home_rolling_adj_rush_def_epa:** +0.1866
+- **home_rolling_off_snaps:** +0.1832
+- **home_rolling_off_explosive_rate:** +0.1507
+- **home_rolling_off_redzone_td_rate:** +0.4887
+- **home_rolling_def_explosive_rate:** -0.4262
+- **home_rolling_def_redzone_td_rate:** +0.1730
+- **home_rolling_qb_epa:** +0.7256
+- **home_rolling_qb_delta:** +0.3905
+- **away_rolling_adj_pass_off_epa:** +0.3262
+- **away_rolling_adj_rush_off_epa:** +0.4114
+- **away_rolling_adj_pass_def_epa:** +0.0657
+- **away_rolling_adj_rush_def_epa:** -0.0650
+- **away_rolling_off_snaps:** +0.0560
+- **away_rolling_off_explosive_rate:** +0.4502
+- **away_rolling_off_redzone_td_rate:** +0.1044
+- **away_rolling_def_explosive_rate:** +0.2817
+- **away_rolling_def_redzone_td_rate:** +0.2341
+- **away_rolling_qb_epa:** +0.4283
+- **away_rolling_qb_delta:** +0.0686
+- **is_dome:** +0.3891
+- **wind:** -0.6217
+- **temp:** +0.4675
+- **div_game:** -0.3370
+- **home_rest:** -0.0581
+- **away_rest:** -0.3476
