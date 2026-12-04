@@ -2,19 +2,19 @@
 
 ## Setup
 - **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (179 games)
+- **Holdout Test Season:** [2026] (180 games)
 - **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `0.60`) + Regularized GBT (weight `0.40`)
 - **Empirical Residual STD:** `13.32` points (Model Pure Predictive Error)
 
 ## Mathematical Performance (2026 Holdout)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.3867 |
-| **RidgeCV Only** | 13.9731 |
-| **v3.2 Learned Ensemble** | **13.9094** |
-| **Market Closing Total (Reference)** | 13.1800 |
+| **Naive Baseline** | 14.4078 |
+| **RidgeCV Only** | 14.0180 |
+| **v3.2 Learned Ensemble** | **13.9600** |
+| **Market Closing Total (Reference)** | 13.2008 |
 
-**Improvement over Baseline:** +0.4772 points per game.
+**Improvement over Baseline:** +0.4478 points per game.
 **Status:** ✅ ACCEPTED
 
 ### Learned Ridge Component Weights

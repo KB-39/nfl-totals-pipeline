@@ -2,17 +2,17 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.88)* | **22–9** | 71.0% |
+| **All Outright Winners** *(Margin MAE: 8.94)* | **22–10** | 68.8% |
 | 💎 **Heavy Favs (70%+ Win Prob)** | **11–4** | 73.3% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **4–2** | 66.7% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **5–1** | 83.3% |
-| 🐶 **Underdog Outright Flips** | **2–2** | 50.0% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **7–12** | 36.8% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **5–3** | 62.5% |
+| 🐶 **Underdog Outright Flips** | **2–3** | 40.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **7–13** | 35.0% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **5–4** | 55.6% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **2–3** | 40.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–6** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.85)* | **11–10** | 52.4% |
-| 💎 **Extreme Totals ($\ge 60\%$)** | **1–4** | 20.0% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 12.14)* | **11–11** | 50.0% |
+| 💎 **Extreme Totals ($\ge 60\%$)** | **1–5** | 16.7% |
 | 🔥 **Strong Totals (56%–59%)** | **5–3** | 62.5% |
 | 👉 **Moderate Totals (53%–55%)** | **5–3** | 62.5% |
 
@@ -20,6 +20,7 @@
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
+| Week 13 | 1 | **0–1** (0%) | 0–1 | 0–1 |
 | Week 12 | 16 | **11–5** (69%) | 3–7 | 4–6 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
@@ -28,6 +29,7 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 13 | KC @ LA | KC 22.1-26.0 LA | **KC 17-10 LA** | ❌ 🐶LA | ❌ 💎LA +1.5 | ❌ 💎O 42.5 |
 | Wk 12 | ATL @ MIN | ATL 20.1-22.1 MIN | **ATL 14-28 MIN** | ✅ MIN | ❌ 🔥ATL +7.0 | ⚪ PASS |
 | Wk 12 | BAL @ HOU | BAL 18.2-26.8 HOU | **BAL 23-26 HOU** | ✅ HOU | ❌ 👉HOU -6.5 | ❌ 🔥U 47.5 |
 | Wk 12 | CAR @ TB | CAR 17.7-22.9 TB | **CAR 38-20 TB** | ❌ TB | ⚪ PASS | ❌ 🔥U 43.5 |
@@ -43,4 +45,3 @@
 | Wk 12 | PHI @ DAL | PHI 18.8-26.8 DAL | **PHI 39-38 DAL** | ❌ DAL | ⚪ PASS | ⚪ PASS |
 | Wk 12 | SEA @ SF | SEA 20.3-27.9 SF | **SEA 17-20 SF** | ✅ SF | ➖ SF -3.0 | ❌ 💎O 43.5 |
 | Wk 12 | TEN @ JAX | TEN 19.6-28.7 JAX | **TEN 20-37 JAX** | ✅ JAX | ❌ 🔥TEN +14.0 | ⚪ PASS |
-| Wk 12 | WAS @ ARI | WAS 22.5-21.6 ARI | **WAS 27-17 ARI** | ✅ WAS | ❌ 💎ARI +6.5 | ✅ 🔥O 41.5 |
