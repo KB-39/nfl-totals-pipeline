@@ -5,7 +5,6 @@ import os
 import config
 
 def load_canonical_schedules():
-    """Loads schedules directly from NFLVerse repository releases, bypassing defunct habitatring.com URL."""
     sources = [
         "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
         "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
@@ -22,7 +21,6 @@ def load_canonical_schedules():
 
 def build_dataset():
     print(f"Fetching schedules for years: {config.DATA_YEARS}...")
-    
     raw_scheds = load_canonical_schedules()
     schedules = raw_scheds[raw_scheds['season'].isin(config.DATA_YEARS)].copy()
     schedules = schedules[schedules['game_type'] == 'REG'].copy()
@@ -30,11 +28,11 @@ def build_dataset():
     
     sched_cols = [
         'game_id', 'season', 'week', 'game_type', 
-        'gameday', 'weekday', 'gametime', 'location',
+        'gameday', 'weekday', 'gametime', 'location', 'div_game',
         'home_team', 'away_team', 'home_score', 'away_score', 
         'home_rest', 'away_rest',
         'home_qb_name', 'away_qb_name',
-        'roof', 'wind', 'total_line', 'spread_line', config.TARGET_COL
+        'roof', 'temp', 'wind', 'total_line', 'spread_line', config.TARGET_COL
     ]
     existing_cols = [c for c in sched_cols if c in schedules.columns]
     schedules = schedules[existing_cols]
@@ -55,14 +53,13 @@ def build_dataset():
     pbp = pd.concat(pbp_list, ignore_index=True)
 
     valid_plays = pbp[pbp['play_type'].isin(['pass', 'run'])].copy()
-    valid_plays['is_early_down'] = valid_plays['down'].isin([1.0, 2.0])
     valid_plays['is_explosive'] = (valid_plays['yards_gained'] >= 20).astype(int)
     valid_plays['in_redzone'] = valid_plays['yardline_100'] <= 20
     valid_plays['wp_clean'] = valid_plays['wp'].fillna(0.5)
     valid_plays['is_competitive'] = (valid_plays['wp_clean'] >= 0.05) & (valid_plays['wp_clean'] <= 0.95)
 
-    # Offensive Statistics
-    print("Aggregating Garbage-Time Filtered Offensive Metrics...")
+    # 1. Offensive Pass / Rush Splits + Pace / Explosives / Red Zone
+    print("Aggregating v4.0 Pass/Rush Split Offensive Metrics...")
     pbp_off = valid_plays[valid_plays['posteam'].notnull()]
     off_stats = []
     
@@ -71,22 +68,24 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
-        early_downs = comp[comp['is_early_down']]
+        
+        pass_plays = comp[comp['play_type'] == 'pass']
+        rush_plays = comp[comp['play_type'] == 'run']
         rz_plays = comp[comp['in_redzone']]
             
         off_stats.append({
             'game_id': game_id,
             'team': team,
-            'off_epa_per_play': comp['epa'].mean(),
+            'off_pass_epa': pass_plays['epa'].mean() if len(pass_plays) > 0 else 0.0,
+            'off_rush_epa': rush_plays['epa'].mean() if len(rush_plays) > 0 else 0.0,
             'off_snaps': snaps,
-            'off_early_down_success_rate': early_downs['success'].mean() if len(early_downs) > 0 else 0.0,
             'off_explosive_rate': comp['is_explosive'].mean(),
             'off_redzone_td_rate': rz_plays['touchdown'].mean() if len(rz_plays) > 0 else 0.0
         })
     team_stats_df = pd.DataFrame(off_stats)
 
-    # Symmetrical Defensive Statistics
-    print("Aggregating Symmetrical Defensive Metrics...")
+    # 2. Defensive Pass / Rush Splits + Explosives / Red Zone Allowed
+    print("Aggregating v4.0 Pass/Rush Split Defensive Metrics...")
     pbp_def = valid_plays[valid_plays['defteam'].notnull()]
     def_stats = []
     
@@ -94,20 +93,24 @@ def build_dataset():
         comp = group[group['is_competitive']]
         if len(comp) < 10:
             comp = group
+        
+        pass_def = comp[comp['play_type'] == 'pass']
+        rush_def = comp[comp['play_type'] == 'run']
         rz_def = comp[comp['in_redzone']]
         
         def_stats.append({
             'game_id': game_id,
             'team': team,
-            'def_epa_per_play': comp['epa'].mean(),
+            'def_pass_epa': pass_def['epa'].mean() if len(pass_def) > 0 else 0.0,
+            'def_rush_epa': rush_def['epa'].mean() if len(rush_def) > 0 else 0.0,
             'def_explosive_rate': comp['is_explosive'].mean(),
             'def_redzone_td_rate': rz_def['touchdown'].mean() if len(rz_def) > 0 else 0.0
         })
     def_stats_df = pd.DataFrame(def_stats)
     full_team_stats = pd.merge(team_stats_df, def_stats_df, on=['game_id', 'team'], how='inner')
 
-    # Individual QB Stats
-    print("Extracting competitive quarterback efficiency...")
+    # 3. Individual QB Stats
+    print("Extracting competitive quarterback passing efficiency...")
     pbp_pass = valid_plays[(valid_plays['play_type'] == 'pass') & (valid_plays['posteam'].notnull()) & (valid_plays['passer_player_name'].notnull())]
     
     qb_game_stats = []
@@ -131,7 +134,7 @@ def build_dataset():
     full_team_stats.to_csv(os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv'), index=False)
     schedules.to_csv(os.path.join(config.DATA_DIR, 'schedules.csv'), index=False)
     qb_stats_df.to_csv(os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv'), index=False)
-    print(f"Datasets successfully saved to {config.DATA_DIR}/ without defunct habitatring dependency.")
+    print(f"v4.0 Pass/Rush datasets saved cleanly to {config.DATA_DIR}/")
 
 if __name__ == "__main__":
     build_dataset()
