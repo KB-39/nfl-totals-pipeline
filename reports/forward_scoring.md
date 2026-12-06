@@ -2,8 +2,8 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 8.58)* | **28–10** | 73.7% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **12–4** | 75.0% |
+| **All Outright Winners** *(Margin MAE: 9.01)* | **28–11** | 71.8% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **12–5** | 70.6% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **6–2** | 75.0% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **7–1** | 87.5% |
 | 🐶 **Underdog Outright Flips** | **3–3** | 50.0% |
@@ -11,16 +11,16 @@
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **5–4** | 55.6% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **3–3** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **0–7** | 0.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.64)* | **13–14** | 48.1% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.44)* | **13–15** | 46.4% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **2–6** | 25.0% |
 | 🔥 **Strong Totals (56%–59%)** | **6–3** | 66.7% |
-| 👉 **Moderate Totals (53%–55%)** | **5–5** | 50.0% |
+| 👉 **Moderate Totals (53%–55%)** | **5–6** | 45.5% |
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 13 | 7 | **6–1** (86%) | 1–2 | 2–4 |
+| Week 13 | 8 | **6–2** (75%) | 1–2 | 2–5 |
 | Week 12 | 16 | **11–5** (69%) | 3–7 | 4–6 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
@@ -29,6 +29,7 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 13 | CIN @ CLE | CIN 24.7-16.3 CLE | **CIN 10-27 CLE** | ❌ CIN | ⚪ PASS | ❌ 👉O 39.5 |
 | Wk 13 | DET @ ATL | DET 24.7-18.8 ATL | **DET 20-12 ATL** | ✅ DET | ⚪ PASS | ✅ 💎U 54.5 |
 | Wk 13 | GB @ NO | GB 23.3-19.9 NO | **GB 33-20 NO** | ✅ GB | ❌ 👉NO +6.0 | ❌ 👉U 44.5 |
 | Wk 13 | JAX @ CHI | JAX 23.0-24.0 CHI | **JAX 9-27 CHI** | ✅ CHI | ⚪ PASS | ❌ 💎O 42.5 |
@@ -44,4 +45,3 @@
 | Wk 12 | GB @ LA | GB 19.6-29.3 LA | **GB 13-26 LA** | ✅ LA | ✅ 💎LA -2.5 | ❌ 🔥O 43.5 |
 | Wk 12 | KC @ BUF | KC 21.9-25.0 BUF | **KC 10-13 BUF** | ✅ BUF | ⚪ PASS | ❌ 👉O 45.5 |
 | Wk 12 | LV @ CLE | LV 16.6-23.6 CLE | **LV 16-13 CLE** | ❌ CLE | ❌ 👉CLE -4.5 | ⚪ PASS |
-| Wk 12 | NE @ LAC | NE 20.7-20.8 LAC | **NE 35-10 LAC** | ❌ 🐶LAC | ❌ 👉LAC +2.5 | ✅ 💎O 35.5 |
