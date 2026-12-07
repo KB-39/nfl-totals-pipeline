@@ -12,7 +12,7 @@ from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_los
 import config
 
 def train_spread_models():
-    print("Training v4.0 Direct Margin Model (Pass/Rush Splits + QB Delta + Temp/Div)...")
+    print("Training v4.1 Direct Margin Model (Non-QB Injuries, Tempo, PROE, ST, Stable EPA)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -21,7 +21,8 @@ def train_spread_models():
     feature_cols = [
         col for col in df.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ] + ['is_dome', 'wind', 'temp', 'div_game', 'rest_diff']
+        or col.startswith('home_missing_') or col.startswith('away_missing_')
+    ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'rest_diff']
     feature_cols = [c for c in feature_cols if c in df.columns]
 
     train_df = df[df['season'].isin(config.TRAIN_YEARS)].copy()
@@ -56,7 +57,7 @@ def train_spread_models():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     margin_ens = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     margin_ens.fit(X_train, y_train)
-    print(f" -> v4.0 Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
+    print(f" -> v4.1 Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
@@ -70,19 +71,15 @@ def train_spread_models():
     spread_cal = LogisticRegression(fit_intercept=False)
     spread_cal.fit(X_sp_cal, y_sp_cal)
 
-    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f:
-        pickle.dump(margin_ens, f)
-    with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f:
-        pickle.dump(win_cal, f)
-    with open(os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl'), 'wb') as f:
-        pickle.dump(spread_cal, f)
-    with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f:
-        pickle.dump(margin_std, f)
+    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f: pickle.dump(margin_ens, f)
+    with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f: pickle.dump(win_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl'), 'wb') as f: pickle.dump(spread_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f: pickle.dump(margin_std, f)
 
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.0 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -107,7 +104,7 @@ def train_spread_models():
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v4.0 Pass/Rush Split Direct Margin Evaluation
+    report = f"""# v4.1 Full-Metrics Direct Margin Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
@@ -119,12 +116,12 @@ def train_spread_models():
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v4.0 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v4.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v4.0 evaluation written: {report_path}")
+    print(f"Spread v4.1 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
