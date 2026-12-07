@@ -11,14 +11,15 @@ from sklearn.metrics import mean_squared_error
 import config
 
 def train_and_evaluate():
-    print("Training v4.0 Totals Model (Pass/Rush Splits + QB Delta + Temp/Wind/Div)...")
+    print("Training v4.1 Totals Model (Non-QB Injuries, Tempo, PROE, ST, Stable EPA, Wind x Pass)...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
     feature_cols = [
         col for col in df.columns 
         if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-    ] + ['is_dome', 'wind', 'temp', 'div_game', 'home_rest', 'away_rest']
+        or col.startswith('home_missing_') or col.startswith('away_missing_')
+    ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'home_rest', 'away_rest']
     feature_cols = [c for c in feature_cols if c in df.columns]
     
     df = df[df[config.TARGET_COL].notnull()].copy()
@@ -54,19 +55,17 @@ def train_and_evaluate():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     ensemble = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     ensemble.fit(X_train, y_train)
-    print(f" -> v4.0 Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
+    print(f" -> v4.1 Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
 
     total_std = float(np.std(y_train - oof_preds, ddof=1))
 
-    with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f:
-        pickle.dump(ensemble, f)
-    with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f:
-        pickle.dump(total_std, f)
+    with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f: pickle.dump(ensemble, f)
+    with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f: pickle.dump(total_std, f)
 
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.0 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.1 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
@@ -82,7 +81,7 @@ def train_and_evaluate():
     mkt_mask = test_df['total_line'].notnull()
     mkt_rmse = np.sqrt(mean_squared_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'total_line'])) if mkt_mask.any() else np.nan
 
-    report = f"""# v4.0 Pass/Rush Split Totals Model Evaluation
+    report = f"""# v4.1 Full-Metrics Totals Model Evaluation
 
 ## Setup
 - **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
@@ -95,7 +94,7 @@ def train_and_evaluate():
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
 | **RidgeCV Only** | {ridge_rmse:.4f} |
-| **v4.0 Learned Ensemble** | **{ens_rmse:.4f}** |
+| **v4.1 Learned Ensemble** | **{ens_rmse:.4f}** |
 | **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
 **Improvement over Baseline:** {rmse_imp:+.4f} points per game.
@@ -108,7 +107,7 @@ def train_and_evaluate():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v4.0 evaluation written: {report_path}")
+    print(f"Totals v4.1 evaluation written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
