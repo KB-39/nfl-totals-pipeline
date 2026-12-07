@@ -15,7 +15,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
         mo, md, out_names = 0.0, 0.0, []
         for _, r in grp.iterrows():
             pk = str(r['player_key'])
-            if f"{team}|{pk}" in unavail_set or f"ANY|{pk}" in unavail_set:
+            if f"{team}|{pk}" in unavail_set:
                 ao, ad = float(r['avg_off_pct']), float(r['avg_def_pct'])
                 if ao >= 0.55: mo += ao
                 if ad >= 0.55: md += ad
@@ -27,7 +27,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.1 Full-Metrics Totals (Non-QB Injuries, Tempo, PROE, ST, Wind x Pass)...")
+    print("Generating v4.1 Grounded Totals (Non-QB Injuries + Honest Edge %)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -74,7 +74,6 @@ def generate_projections():
     for col in ['home_rest', 'away_rest']:
         upcoming_games[col] = pd.to_numeric(upcoming_games.get(col, 7.0), errors='coerce').fillna(7.0).clip(3.0, 14.0)
 
-    # Live QBs & Non-QB Core Starter Injuries
     live_starters = get_live_starters(schedules)
     unavail_set = get_live_unavailable_players()
     miss_off_map, miss_def_map, _ = compute_live_missing_snaps(core_df, unavail_set)
@@ -128,6 +127,7 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
+    # Grounded 50/50 Market-Blended Uncertainty (2.0 * total_std)
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -135,7 +135,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / total_std)
+            p_over = norm.cdf(diffs / (2.0 * total_std))
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -147,7 +147,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.1 Totals saved to {out_path} (std={total_std:.2f})")
+    print(f"Success! v4.1 Grounded Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
