@@ -4,14 +4,34 @@ import os
 import pickle
 from scipy.stats import norm
 import config
-from live_rosters import get_live_starters
+from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
 
+def compute_live_missing_snaps(core_df, unavail_set):
+    miss_off, miss_def, labels = {}, {}, {}
+    if len(core_df) == 0:
+        return miss_off, miss_def, labels
+    for team, grp in core_df.groupby('team'):
+        mo, md, out_names = 0.0, 0.0, []
+        for _, r in grp.iterrows():
+            pk = str(r['player_key'])
+            if f"{team}|{pk}" in unavail_set or f"ANY|{pk}" in unavail_set:
+                ao, ad = float(r['avg_off_pct']), float(r['avg_def_pct'])
+                if ao >= 0.55: mo += ao
+                if ad >= 0.55: md += ad
+                out_names.append(f"{r['player']}({r['position']})")
+        miss_off[team] = mo
+        miss_def[team] = md
+        if out_names:
+            labels[team] = ", ".join(out_names[:4])
+    return miss_off, miss_def, labels
+
 def generate_projections():
-    print("Generating v4.0 Totals (Live Weather + Pass/Rush Splits + QB Delta)...")
+    print("Generating v4.1 Full-Metrics Totals (Non-QB Injuries, Tempo, PROE, ST, Wind x Pass)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
+    core_path = os.path.join(config.DATA_DIR, 'current_core_starters.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
@@ -25,6 +45,7 @@ def generate_projections():
     schedules = pd.read_csv(sched_path)
     current_df = pd.read_csv(ratings_path)
     qb_ratings_df = pd.read_csv(qb_ratings_path)
+    core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(model_path, 'rb') as f: model = pickle.load(f)
     with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
@@ -44,26 +65,20 @@ def generate_projections():
         pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
         return
 
-    # 1. Fetch Live Kickoff Weather Forecasts via Open-Meteo
     w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
     upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
     upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
     upcoming_games['precip'] = [float(w_map[g]['precip']) for g in upcoming_games['game_id']]
-
-    if 'div_game' in upcoming_games.columns:
-        upcoming_games['div_game'] = pd.to_numeric(upcoming_games['div_game'], errors='coerce').fillna(0).astype(int)
-    else:
-        upcoming_games['div_game'] = 0
-
+    upcoming_games['div_game'] = pd.to_numeric(upcoming_games.get('div_game', 0), errors='coerce').fillna(0).astype(int)
     for col in ['home_rest', 'away_rest']:
-        if col in upcoming_games.columns:
-            upcoming_games[col] = pd.to_numeric(upcoming_games[col], errors='coerce').fillna(7.0).clip(3.0, 14.0)
-        else:
-            upcoming_games[col] = 7.0
+        upcoming_games[col] = pd.to_numeric(upcoming_games.get(col, 7.0), errors='coerce').fillna(7.0).clip(3.0, 14.0)
 
-    # 2. Live 3-Layer Consensus QB Lookup + QB Delta Calculation
+    # Live QBs & Non-QB Core Starter Injuries
     live_starters = get_live_starters(schedules)
+    unavail_set = get_live_unavailable_players()
+    miss_off_map, miss_def_map, _ = compute_live_missing_snaps(core_df, unavail_set)
+
     qb_epa_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['rolling_qb_epa']))
     qb_snaps_map = dict(zip(qb_ratings_df['qb_key'], qb_ratings_df['career_snaps']))
 
@@ -85,21 +100,24 @@ def generate_projections():
     current_df['rolling_qb_delta'] = qb_deltas
     current_df['qb_display'] = qb_labels
     current_df['qb_snaps'] = qb_snaps
+    current_df['missing_off_snaps'] = current_df['team'].map(miss_off_map).fillna(0.0)
+    current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
 
-    # Drop helper columns before Home/Away merge
-    helper_cols = [c for c in ['rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
+    helper_cols = [c for c in ['rolling_off_snaps', 'rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
     if helper_cols:
         current_df = current_df.drop(columns=helper_cols)
 
-    rolling_cols = [c for c in current_df.columns if c.startswith('rolling_')]
+    team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in rolling_cols})
+    proj_data = proj_data.rename(columns={col: f"home_{col}" for col in team_feat_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
-    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in rolling_cols})
+    proj_data = proj_data.rename(columns={col: f"away_{col}" for col in team_feat_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
+
+    proj_data['wind_x_pass'] = proj_data['wind'] * (proj_data['home_rolling_off_pass_rate'] + proj_data['away_rolling_off_pass_rate'])
 
     model_features = list(model.feature_names_in_)
     missing = set(model_features) - set(proj_data.columns)
@@ -129,7 +147,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.0 Totals saved to {out_path} (std={total_std:.2f})")
+    print(f"Success! v4.1 Totals saved to {out_path} (std={total_std:.2f})")
 
 if __name__ == "__main__":
     generate_projections()
