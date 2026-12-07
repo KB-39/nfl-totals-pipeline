@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
 
-BREAKEVEN_PROB = 0.5238  # Standard -110 market line break-even probability
+BREAKEVEN_PROB = 0.5238
 
 def format_spread_team(team, home, spread_line):
     if pd.isna(spread_line): return "No Line"
@@ -64,7 +64,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v4.1 Master Dashboard (Non-QB Injuries + True Edge %)...")
+    print("Generating Clean v4.1 Master Dashboard (Zero Broken Pipes)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp): os.remove(lp)
@@ -152,7 +152,6 @@ def generate_master_signals():
             home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        # Non-QB Core Injuries
         away_miss = str(row.get('away_missing_display', '') or '').strip()
         home_miss = str(row.get('home_missing_display', '') or '').strip()
         if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
@@ -164,10 +163,10 @@ def generate_master_signals():
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION + WIN EDGE %
+        # 1. WINNER CLASSIFICATION (No pipe | inside cells!)
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
         win_edge = row.get('win_edge')
-        edge_w_str = f" | {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
+        edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
         is_dog_flip = pd.notnull(mkt_margin) and mkt_margin != 0 and (proj_win != (home if mkt_margin > 0 else away))
         if is_dog_flip:
             winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
@@ -180,7 +179,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + COVER EDGE %
+        # 2. SPREAD DECISION (No pipe | inside cells!)
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -209,19 +208,19 @@ def generate_master_signals():
                 if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
-                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts | {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
+                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts • {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
 
             if not is_blowout_risk:
                 if abs_diff >= 2.0:
                     icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
-                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% | {cov_edge_pct:+.1f}% Edge){sp_move}"
-                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts | {cov_prob * 100:.1f}% Cov | **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% • {cov_edge_pct:+.1f}% Edge){sp_move}"
+                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts • {cov_prob * 100:.1f}% Cov • **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
                 else:
                     spread_call = f"⚪ PASS ({mkt_home})"
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + TOTAL EDGE %
+        # 3. TOTAL DECISION (No pipe | inside cells!)
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -241,10 +240,10 @@ def generate_master_signals():
                 tot_edge_pct = (prob - BREAKEVEN_PROB) * 100.0
                 total_dir = "OVER" if is_over else "UNDER"
                 icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
-                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% | {tot_edge_pct:+.1f}% Edge){tot_move}"
-                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | **{tot_edge_pct:+.1f}% Edge** | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% • {tot_edge_pct:+.1f}% Edge){tot_move}"
+                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% • **{tot_edge_pct:+.1f}% Edge** • Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
             else:
-                total_call = f"⚪ PASS ({t_line:.1f} | Proj: {fair_tot:.1f}){tot_move}"
+                total_call = f"⚪ PASS ({t_line:.1f} • Proj: {fair_tot:.1f}){tot_move}"
         else:
             total_call = "No Line"
 
