@@ -976,8 +976,21 @@ import pandas as pd
 import config
 
 TEAM_ALIAS = {'LAR': 'LA', 'WSH': 'WAS', 'JAC': 'JAX', 'OAK': 'LV', 'SD': 'LAC'}
+ESPN_TEAM_NAMES = {
+    'Arizona Cardinals': 'ARI', 'Atlanta Falcons': 'ATL', 'Baltimore Ravens': 'BAL',
+    'Buffalo Bills': 'BUF', 'Carolina Panthers': 'CAR', 'Chicago Bears': 'CHI',
+    'Cincinnati Bengals': 'CIN', 'Cleveland Browns': 'CLE', 'Dallas Cowboys': 'DAL',
+    'Denver Broncos': 'DEN', 'Detroit Lions': 'DET', 'Green Bay Packers': 'GB',
+    'Houston Texans': 'HOU', 'Indianapolis Colts': 'IND', 'Jacksonville Jaguars': 'JAX',
+    'Kansas City Chiefs': 'KC', 'Las Vegas Raiders': 'LV', 'Los Angeles Chargers': 'LAC',
+    'Los Angeles Rams': 'LA', 'Miami Dolphins': 'MIA', 'Minnesota Vikings': 'MIN',
+    'New England Patriots': 'NE', 'New Orleans Saints': 'NO', 'New York Giants': 'NYG',
+    'New York Jets': 'NYJ', 'Philadelphia Eagles': 'PHI', 'Pittsburgh Steelers': 'PIT',
+    'San Francisco 49ers': 'SF', 'Seattle Seahawks': 'SEA', 'Tampa Bay Buccaneers': 'TB',
+    'Tennessee Titans': 'TEN', 'Washington Commanders': 'WAS'
+}
 UNAVAILABLE_INJURY = {'out', 'doubtful', 'ir', 'pup', 'sus', 'cov', 'nfi', 'injured reserve'}
-UNAVAILABLE_STATUS = {'injured reserve', 'physically unable to perform', 'suspended', 'inactive', 'non-football injury'}
+UNAVAILABLE_STATUS = {'injured reserve', 'physically unable to perform', 'suspended', 'non-football injury'}
 
 def format_qb_display(full_name):
     if not isinstance(full_name, str) or not full_name.strip():
@@ -990,7 +1003,6 @@ def format_qb_display(full_name):
     return parts[0] if parts else None
 
 def _fetch_espn_and_sleeper_raw():
-    """Fetches ESPN Injuries + Sleeper NFL Players once and caches clean player availability."""
     cache_path = os.path.join(config.DATA_DIR, 'live_injuries_cache.json')
     if os.path.exists(cache_path):
         try:
@@ -999,28 +1011,33 @@ def _fetch_espn_and_sleeper_raw():
         except Exception:
             pass
 
-    espn_flagged = {}  # (team, norm_key) or norm_key -> status
-    espn_pos_flagged = {}
+    espn_team_flagged = {}  # "TEAM|pk" -> status
+    espn_qb_flagged = {}    # pk -> status
     try:
         url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
         req = urllib.request.Request(url, headers={"User-Agent": "NFL-Quant-Pipeline/4.1"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode('utf-8'))
         for team_block in data.get('injuries', []):
+            t_name = str(team_block.get('displayName', '')).strip()
+            t_abbr = ESPN_TEAM_NAMES.get(t_name, '')
             for inj in team_block.get('injuries', []):
                 athlete = inj.get('athlete', {})
                 pos = athlete.get('position', {}).get('abbreviation', '')
                 name = athlete.get('displayName', '')
+                if not t_abbr:
+                    t_abbr = TEAM_ALIAS.get(athlete.get('team', {}).get('abbreviation', ''), '')
                 status = str(inj.get('status', '')).strip().lower()
                 pk = config.normalize_qb(name)
-                if pk and status:
-                    espn_flagged[pk] = status
-                    espn_pos_flagged[pk] = pos
+                if pk and status and t_abbr:
+                    espn_team_flagged[f"{t_abbr}|{pk}"] = status
+                    if pos == 'QB':
+                        espn_qb_flagged[pk] = status
     except Exception as e:
         print(f"ESPN injury sync unavailable ({e}).")
 
     sleeper_qbs = {}
-    sleeper_unavailable = set()
+    unavailable_keys = set()
     try:
         req = urllib.request.Request(
             "https://api.sleeper.app/v1/players/nfl",
@@ -1034,19 +1051,24 @@ def _fetch_espn_and_sleeper_raw():
             if not raw_team:
                 continue
             team = TEAM_ALIAS.get(raw_team, raw_team)
-            pos = p.get('position', '')
+            pos = str(p.get('position') or '').upper()
             name = p.get('full_name') or f"{p.get('first_name', '')} {p.get('last_name', '')}".strip()
             pk = config.normalize_qb(name)
             if not pk:
                 continue
 
+            team_pk = f"{team}|{pk}"
             inj = str(p.get('injury_status') or '').strip().lower()
             stat = str(p.get('status') or '').strip().lower()
-            espn_stat = espn_flagged.get(pk, '')
-            is_out = (inj in UNAVAILABLE_INJURY) or (stat in UNAVAILABLE_STATUS) or (espn_stat in UNAVAILABLE_INJURY) or (p.get('active') is False)
+            espn_stat = espn_team_flagged.get(team_pk, '')
+
+            # Only flag Out/IR/Doubtful/PUP explicitly (do NOT use fantasy active=False on OL/DL)
+            is_out = (inj in UNAVAILABLE_INJURY) or (stat in UNAVAILABLE_STATUS) or (espn_stat in UNAVAILABLE_INJURY)
+            if pos == 'QB' and p.get('active') is False:
+                is_out = True
 
             if is_out:
-                sleeper_unavailable.add(f"{team}|{pk}")
+                unavailable_keys.add(team_pk)
 
             if pos == 'QB' and not is_out:
                 order = p.get('depth_chart_order')
@@ -1057,15 +1079,15 @@ def _fetch_espn_and_sleeper_raw():
     except Exception as e:
         print(f"Sleeper API unavailable ({e}).")
 
-    # Add ESPN-flagged Out/IR players even if missing from Sleeper
-    for pk, st in espn_flagged.items():
+    # Add exact team-matched ESPN Out/IR entries
+    for team_pk, st in espn_team_flagged.items():
         if st in UNAVAILABLE_INJURY:
-            sleeper_unavailable.add(f"ANY|{pk}")
+            unavailable_keys.add(team_pk)
 
     payload = {
-        'espn_flagged': espn_flagged,
+        'espn_flagged': espn_qb_flagged,
         'sleeper_qbs': sleeper_qbs,
-        'unavailable': list(sleeper_unavailable)
+        'unavailable': list(unavailable_keys)
     }
     try:
         with open(cache_path, 'w') as f:
@@ -1075,7 +1097,7 @@ def _fetch_espn_and_sleeper_raw():
     return payload
 
 def get_live_unavailable_players():
-    """Returns set of 'TEAM|player_key' and 'ANY|player_key' for all Out/IR/Doubtful NFL players."""
+    """Returns strict 'TEAM|player_key' set for Out/IR/Doubtful players (Zero cross-team collisions)."""
     raw = _fetch_espn_and_sleeper_raw()
     return set(raw.get('unavailable', []))
 
@@ -1312,7 +1334,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
         mo, md, out_names = 0.0, 0.0, []
         for _, r in grp.iterrows():
             pk = str(r['player_key'])
-            if f"{team}|{pk}" in unavail_set or f"ANY|{pk}" in unavail_set:
+            if f"{team}|{pk}" in unavail_set:
                 ao, ad = float(r['avg_off_pct']), float(r['avg_def_pct'])
                 if ao >= 0.55: mo += ao
                 if ad >= 0.55: md += ad
@@ -1324,7 +1346,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.1 Full-Metrics Totals (Non-QB Injuries, Tempo, PROE, ST, Wind x Pass)...")
+    print("Generating v4.1 Grounded Totals (Non-QB Injuries + Honest Edge %)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1371,7 +1393,6 @@ def generate_projections():
     for col in ['home_rest', 'away_rest']:
         upcoming_games[col] = pd.to_numeric(upcoming_games.get(col, 7.0), errors='coerce').fillna(7.0).clip(3.0, 14.0)
 
-    # Live QBs & Non-QB Core Starter Injuries
     live_starters = get_live_starters(schedules)
     unavail_set = get_live_unavailable_players()
     miss_off_map, miss_def_map, _ = compute_live_missing_snaps(core_df, unavail_set)
@@ -1425,6 +1446,7 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
+    # Grounded 50/50 Market-Blended Uncertainty (2.0 * total_std)
     if 'total_line' in proj_data.columns:
         proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
@@ -1432,7 +1454,7 @@ def generate_projections():
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
             diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / total_std)
+            p_over = norm.cdf(diffs / (2.0 * total_std))
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -1444,7 +1466,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.1 Totals saved to {out_path} (std={total_std:.2f})")
+    print(f"Success! v4.1 Grounded Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1599,7 +1621,7 @@ from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
 
-BREAKEVEN_PROB = 0.5238  # Standard -110 market line break-even probability
+BREAKEVEN_PROB = 0.5238
 
 def format_spread_team(team, home, spread_line):
     if pd.isna(spread_line): return "No Line"
@@ -1658,7 +1680,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v4.1 Master Dashboard (Non-QB Injuries + True Edge %)...")
+    print("Generating Clean v4.1 Master Dashboard (Zero Broken Pipes)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp): os.remove(lp)
@@ -1746,7 +1768,6 @@ def generate_master_signals():
             home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        # Non-QB Core Injuries
         away_miss = str(row.get('away_missing_display', '') or '').strip()
         home_miss = str(row.get('home_missing_display', '') or '').strip()
         if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
@@ -1758,10 +1779,10 @@ def generate_master_signals():
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION + WIN EDGE %
+        # 1. WINNER CLASSIFICATION (No pipe | inside cells!)
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
         win_edge = row.get('win_edge')
-        edge_w_str = f" | {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
+        edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
         is_dog_flip = pd.notnull(mkt_margin) and mkt_margin != 0 and (proj_win != (home if mkt_margin > 0 else away))
         if is_dog_flip:
             winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
@@ -1774,7 +1795,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION + COVER EDGE %
+        # 2. SPREAD DECISION (No pipe | inside cells!)
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -1803,19 +1824,19 @@ def generate_master_signals():
                 if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
-                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts | {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
+                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts • {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
 
             if not is_blowout_risk:
                 if abs_diff >= 2.0:
                     icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
-                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% | {cov_edge_pct:+.1f}% Edge){sp_move}"
-                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts | {cov_prob * 100:.1f}% Cov | **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% • {cov_edge_pct:+.1f}% Edge){sp_move}"
+                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts • {cov_prob * 100:.1f}% Cov • **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
                 else:
                     spread_call = f"⚪ PASS ({mkt_home})"
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION + TOTAL EDGE %
+        # 3. TOTAL DECISION (No pipe | inside cells!)
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -1835,10 +1856,10 @@ def generate_master_signals():
                 tot_edge_pct = (prob - BREAKEVEN_PROB) * 100.0
                 total_dir = "OVER" if is_over else "UNDER"
                 icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
-                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% | {tot_edge_pct:+.1f}% Edge){tot_move}"
-                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | **{tot_edge_pct:+.1f}% Edge** | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% • {tot_edge_pct:+.1f}% Edge){tot_move}"
+                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% • **{tot_edge_pct:+.1f}% Edge** • Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
             else:
-                total_call = f"⚪ PASS ({t_line:.1f} | Proj: {fair_tot:.1f}){tot_move}"
+                total_call = f"⚪ PASS ({t_line:.1f} • Proj: {fair_tot:.1f}){tot_move}"
         else:
             total_call = "No Line"
 
@@ -2061,7 +2082,7 @@ from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
 
 def generate_spread_projections():
-    print("Generating v4.1 Full-Metrics Spreads & Scores (with Cover & Win Edge %)...")
+    print("Generating v4.1 Grounded Spreads & Scores (with Honest Cover & Win Edge %)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -2153,11 +2174,11 @@ def generate_spread_projections():
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in team_feat_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps', 'home_missing_display': 'home_missing_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps', 'missing_display': 'home_missing_display'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in team_feat_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps', 'away_missing_display': 'away_missing_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps', 'missing_display': 'away_missing_display'})
 
     proj_data['wind_x_pass'] = proj_data['wind'] * (proj_data['home_rolling_off_pass_rate'] + proj_data['away_rolling_off_pass_rate'])
 
@@ -2192,10 +2213,15 @@ def generate_spread_projections():
         proj_data['win_edge'] = np.nan
         if valid_sp.any():
             diffs = proj_data.loc[valid_sp, 'spread_diff'].values
-            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(diffs) / margin_std)
-            mkt_home_win = norm.cdf(proj_data.loc[valid_sp, 'spread_line'].values / margin_std)
-            mkt_pick_win = np.where(proj_data.loc[valid_sp, 'proj_margin'].values >= 0, mkt_home_win, 1.0 - mkt_home_win)
-            proj_data.loc[valid_sp, 'win_edge'] = proj_data.loc[valid_sp, 'win_probability'].values - mkt_pick_win
+            sl_vals = proj_data.loc[valid_sp, 'spread_line'].values
+            pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
+            # Grounded 50/50 market-blended probabilities
+            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(diffs) / (2.0 * margin_std))
+            blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
+            mkt_home_win = norm.cdf(sl_vals / margin_std)
+            blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
+            mkt_pick = np.where(pm_vals >= 0, mkt_home_win, 1.0 - mkt_home_win)
+            proj_data.loc[valid_sp, 'win_edge'] = blended_pick - mkt_pick
     else:
         proj_data['spread_line'] = np.nan
         proj_data['spread_diff'] = np.nan
@@ -2204,7 +2230,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.1 spreads saved to {out_csv} (margin_std={margin_std:.2f})")
+    print(f"Success! v4.1 Grounded spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
