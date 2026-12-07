@@ -5,20 +5,17 @@ from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
 
+BREAKEVEN_PROB = 0.5238  # Standard -110 market line break-even probability
+
 def format_spread_team(team, home, spread_line):
-    if pd.isna(spread_line):
-        return "No Line"
-    if spread_line == 0:
-        return f"{team} PK"
-    if team == home:
-        return f"{team} {-spread_line:+.1f}"
-    return f"{team} {spread_line:+.1f}"
+    if pd.isna(spread_line): return "No Line"
+    if spread_line == 0: return f"{team} PK"
+    return f"{team} {-spread_line:+.1f}" if team == home else f"{team} {spread_line:+.1f}"
 
 def format_kickoff_cst(weekday, gametime):
     day_map = {'sunday': 'Sun', 'monday': 'Mon', 'tuesday': 'Tue', 'wednesday': 'Wed', 'thursday': 'Thu', 'friday': 'Fri', 'saturday': 'Sat'}
     day_str = day_map.get(str(weekday).strip().lower(), '') if pd.notnull(weekday) else ''
-    if pd.isna(gametime) or ':' not in str(gametime):
-        return day_str
+    if pd.isna(gametime) or ':' not in str(gametime): return day_str
     try:
         hh, mm = map(int, str(gametime).strip().split(':')[:2])
         cst_hh = (hh - 1) % 24
@@ -31,19 +28,17 @@ def format_kickoff_cst(weekday, gametime):
 def format_weather_badge(row):
     if row.get('is_dome') == 1:
         return "🏟️"
-    parts = []
-    temp = row.get('temp')
-    wind = row.get('wind')
-    precip = row.get('precip', 0.0)
+    temp, wind, precip = row.get('temp'), row.get('wind'), row.get('precip', 0.0)
     if pd.notnull(precip) and precip >= 0.03:
-        parts.append("❄️" if (pd.notnull(temp) and temp <= 33) else "🌧️")
-    if pd.notnull(temp) and temp <= 36:
-        parts.append(f"🥶{int(round(temp))}°")
-    elif pd.notnull(temp):
-        parts.append(f"🌤️{int(round(temp))}°")
+        sky = "❄️" if (pd.notnull(temp) and temp <= 33) else "🌧️"
+    elif pd.notnull(temp) and temp <= 36:
+        sky = "🥶"
+    else:
+        sky = "🌤️"
+    parts = [f"{sky}{int(round(temp))}°"] if pd.notnull(temp) else [sky]
     if pd.notnull(wind) and wind >= 12:
         parts.append(f"💨{int(round(wind))}")
-    return " ".join(parts) if parts else "🌤️"
+    return " ".join(parts)
 
 def wrap_collapsible_sections(scoring_md):
     lines = scoring_md.splitlines()
@@ -69,11 +64,10 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating v4.0 Master Dashboard (Live Weather + Pass/Rush + QB Delta)...")
+    print("Generating v4.1 Master Dashboard (Non-QB Injuries + True Edge %)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
-        if os.path.exists(lp):
-            os.remove(lp)
+        if os.path.exists(lp): os.remove(lp)
 
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
@@ -137,7 +131,7 @@ def generate_master_signals():
     today_weekday = cst_now.strftime("%A").lower()
 
     primetime_spotlight = []
-    spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], []
+    spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, injury_alerts, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], [], []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
@@ -158,29 +152,41 @@ def generate_master_signals():
             home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
+        # Non-QB Core Injuries
+        away_miss = str(row.get('away_missing_display', '') or '').strip()
+        home_miss = str(row.get('home_missing_display', '') or '').strip()
+        if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
+        if home_miss: injury_alerts.append(f"- 🏥 **{home}** *(vs {away})*: `{home_miss}`")
+        inj_tag_a = " 🏥" if away_miss else ""
+        inj_tag_h = " 🏥" if home_miss else ""
+
         env_badge = format_weather_badge(row)
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION
+        # 1. WINNER CLASSIFICATION + WIN EDGE %
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
+        win_edge = row.get('win_edge')
+        edge_w_str = f" | {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
         is_dog_flip = pd.notnull(mkt_margin) and mkt_margin != 0 and (proj_win != (home if mkt_margin > 0 else away))
         if is_dog_flip:
-            winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%)"
-            dog_flips.append((win_prob, f"- 🐶 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
+            winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
+            dog_flips.append((win_prob, f"- 🐶 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}% Win{edge_w_str}) • {time_tag.strip()}"))
         elif win_prob >= 0.70:
-            winner = f"💎 **{proj_win}** ({win_prob * 100:.0f}%)"
-            high_conviction_winners.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}%) • {time_tag.strip()}"))
+            winner = f"💎 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
+            high_conviction_winners.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}% Win{edge_w_str}) • {time_tag.strip()}"))
         elif win_prob >= 0.62:
             winner = f"👑 **{proj_win}** ({win_prob * 100:.0f}%)"
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION
+        # 2. SPREAD DECISION + COVER EDGE %
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
+            cov_prob = row.get('spread_cover_prob', 0.5)
+            cov_edge_pct = (cov_prob - BREAKEVEN_PROB) * 100.0 if pd.notnull(cov_prob) else 0.0
             pick_team = home if diff >= 0 else away
             pick_str = format_spread_team(pick_team, home, mkt_margin)
             mkt_home = format_spread_team(home, home, mkt_margin)
@@ -203,19 +209,19 @@ def generate_master_signals():
                 if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
-                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} edge on paper){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
+                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts | {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
 
             if not is_blowout_risk:
                 if abs_diff >= 2.0:
                     icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
-                    spread_call = f"{icon} **{pick_str}** (+{abs_diff:.1f}){sp_move}"
-                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} edge){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% | {cov_edge_pct:+.1f}% Edge){sp_move}"
+                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts | {cov_prob * 100:.1f}% Cov | **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
                 else:
                     spread_call = f"⚪ PASS ({mkt_home})"
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION
+        # 3. TOTAL DECISION + TOTAL EDGE %
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -232,17 +238,18 @@ def generate_master_signals():
             if p_over >= 0.53 or p_under >= 0.53:
                 is_over = p_over >= p_under
                 prob = p_over if is_over else p_under
+                tot_edge_pct = (prob - BREAKEVEN_PROB) * 100.0
                 total_dir = "OVER" if is_over else "UNDER"
                 icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
-                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}%){tot_move}"
-                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% | {tot_edge_pct:+.1f}% Edge){tot_move}"
+                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% | **{tot_edge_pct:+.1f}% Edge** | Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
             else:
                 total_call = f"⚪ PASS ({t_line:.1f} | Proj: {fair_tot:.1f}){tot_move}"
         else:
             total_call = "No Line"
 
         sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb}{away_flag}) @ {home} ({home_qb}{home_flag}) {env_badge}{neutral_badge}{sharp_badge}"
+        matchup = f"{time_tag}{away} ({away_qb}{away_flag}{inj_tag_a}) @ {home} ({home_qb}{home_flag}{inj_tag_h}) {env_badge}{neutral_badge}{sharp_badge}"
 
         if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
             primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
@@ -254,12 +261,14 @@ def generate_master_signals():
     high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v4.0) — Week {current_week}\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v4.1) — Week {current_week}\n\n"
     dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🥶`/`💨`/`🌧️` Live Weather\n\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🏥` Core Starter Out • *Edge % vs `-110` (52.4%)*\n\n"
 
     if sharp_alerts:
-        dashboard += "### 🚨 Sharp Market Move Alerts (Major Line Swings)\n" + "\n".join(sharp_alerts) + "\n\n"
+        dashboard += "### 🚨 Sharp Market Move Alerts\n" + "\n".join(sharp_alerts) + "\n\n"
+    if injury_alerts:
+        dashboard += "### 🏥 Non-QB Core Starters Out (Impact Factored into Projections)\n" + "\n".join(injury_alerts) + "\n\n"
     if qb_alerts:
         dashboard += "### ⚠️ QB Mismatch Alert (Live Consensus vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
     if primetime_spotlight:
@@ -304,13 +313,13 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v4.0 Structural Architecture\n"
-        "- **Core Engine:** Pass/Rush Opponent-Adjusted Splits • `qb_delta` Immediate Backup Adjustments • Live Open-Meteo Kickoff Weather • ESPN+Sleeper QB Consensus • Season-Blocked CV Ridge + GBT Ensemble.\n"
+        "### ⚙️ v4.1 Full-Metrics Architecture\n"
+        "- **Signals & Physics:** Pass/Rush Splits • Non-QB Starter Injuries (`snap_counts` + ESPN/Sleeper) • Turnover-Capped EPA • Situation-Neutral Tempo & PROE • Special Teams EPA • Live Open-Meteo Weather • `Wind × Pass Rate`.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v4.0 Master README.md updated successfully!")
+    print("v4.1 Master README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
