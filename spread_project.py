@@ -9,7 +9,7 @@ from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
 
 def generate_spread_projections():
-    print("Generating v4.1 Full-Metrics Spreads & Scores (with Cover & Win Edge %)...")
+    print("Generating v4.1 Grounded Spreads & Scores (with Honest Cover & Win Edge %)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -101,11 +101,11 @@ def generate_spread_projections():
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"home_{col}" for col in team_feat_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps', 'home_missing_display': 'home_missing_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'home_qb_display', 'qb_snaps': 'home_qb_snaps', 'missing_display': 'home_missing_display'})
 
     proj_data = pd.merge(proj_data, current_df, left_on='away_team', right_on='team', how='inner').drop(columns=['team'])
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in team_feat_cols})
-    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps', 'away_missing_display': 'away_missing_display'})
+    proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps', 'missing_display': 'away_missing_display'})
 
     proj_data['wind_x_pass'] = proj_data['wind'] * (proj_data['home_rolling_off_pass_rate'] + proj_data['away_rolling_off_pass_rate'])
 
@@ -140,10 +140,15 @@ def generate_spread_projections():
         proj_data['win_edge'] = np.nan
         if valid_sp.any():
             diffs = proj_data.loc[valid_sp, 'spread_diff'].values
-            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(diffs) / margin_std)
-            mkt_home_win = norm.cdf(proj_data.loc[valid_sp, 'spread_line'].values / margin_std)
-            mkt_pick_win = np.where(proj_data.loc[valid_sp, 'proj_margin'].values >= 0, mkt_home_win, 1.0 - mkt_home_win)
-            proj_data.loc[valid_sp, 'win_edge'] = proj_data.loc[valid_sp, 'win_probability'].values - mkt_pick_win
+            sl_vals = proj_data.loc[valid_sp, 'spread_line'].values
+            pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
+            # Grounded 50/50 market-blended probabilities
+            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(diffs) / (2.0 * margin_std))
+            blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
+            mkt_home_win = norm.cdf(sl_vals / margin_std)
+            blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
+            mkt_pick = np.where(pm_vals >= 0, mkt_home_win, 1.0 - mkt_home_win)
+            proj_data.loc[valid_sp, 'win_edge'] = blended_pick - mkt_pick
     else:
         proj_data['spread_line'] = np.nan
         proj_data['spread_diff'] = np.nan
@@ -152,7 +157,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.1 spreads saved to {out_csv} (margin_std={margin_std:.2f})")
+    print(f"Success! v4.1 Grounded spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
