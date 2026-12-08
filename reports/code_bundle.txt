@@ -1860,7 +1860,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Model vs. Book Line Master Dashboard...")
+    print("Generating Streamlined Mobile-First Dashboard...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp): os.remove(lp)
@@ -1924,11 +1924,16 @@ def generate_master_signals():
 
     cst_now = datetime.now(timezone(timedelta(hours=-6)))
     timestamp_str = cst_now.strftime("%a, %b %d, %Y • %I:%M %p CST")
-    today_weekday = cst_now.strftime("%A").lower()
 
-    model_vs_book_rows = []
-    primetime_spotlight = []
-    spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, injury_alerts, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], [], []
+    marquee_edges = []
+    spread_table_rows = []
+    total_table_rows = []
+    winner_table_rows = []
+    slate_table_rows = []
+    blowout_risk_notes = []
+    sharp_alerts = []
+    injury_alerts = []
+    qb_alerts = []
 
     for _, row in master_df.iterrows():
         gid, away, home = row['game_id'], row['away_team'], row['home_team']
@@ -1938,46 +1943,47 @@ def generate_master_signals():
         kickoff_str = format_kickoff_cst(row.get('weekday'), row.get('gametime'))
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
         neutral_badge = " 🌍" if is_neutral else ""
+        env_badge = format_weather_badge(row)
 
         sched_away = config.normalize_qb(clean_str(row.get('away_qb_name')))
         sched_home = config.normalize_qb(clean_str(row.get('home_qb_name')))
-        away_flag, home_flag = "", ""
         if sched_away and config.normalize_qb(live_starters.get(away, '')) != sched_away:
-            away_flag = " ⚠️"
             qb_alerts.append(f"- **{away}:** Live consensus has `{live_starters.get(away)}`, schedule lists `{row.get('away_qb_name')}`")
         if sched_home and config.normalize_qb(live_starters.get(home, '')) != sched_home:
-            home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
         away_miss = clean_str(row.get('away_missing_display'))
         home_miss = clean_str(row.get('home_missing_display'))
         if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
         if home_miss: injury_alerts.append(f"- 🏥 **{home}** *(vs {away})*: `{home_miss}`")
-        inj_tag_a = " 🏥" if away_miss else ""
-        inj_tag_h = " 🏥" if home_miss else ""
 
-        env_badge = format_weather_badge(row)
-        time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION
+        # 1. OUTRIGHT WINNER CLASSIFICATION
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
         win_edge = row.get('win_edge')
-        edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if (pd.notnull(win_edge) and win_edge >= 0.01) else ""
+        edge_w_str = f"+{win_edge * 100:.1f}%" if (pd.notnull(win_edge) and win_edge >= 0.01) else "—"
         is_dog_flip = pd.notnull(mkt_margin) and mkt_margin != 0 and (proj_win != (home if mkt_margin > 0 else away))
-        if is_dog_flip:
-            winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
-            dog_flips.append((win_prob, f"- 🐶 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}% Win{edge_w_str}) • {time_tag.strip()}"))
-        elif win_prob >= 0.70:
-            winner = f"💎 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
-            high_conviction_winners.append((win_prob, f"- 💎 **{proj_win}** over {away if proj_win == home else home} ({win_prob * 100:.0f}% Win{edge_w_str}) • {time_tag.strip()}"))
-        elif win_prob >= 0.62:
-            winner = f"👑 **{proj_win}** ({win_prob * 100:.0f}%)"
-        else:
-            winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION & MODEL VS BOOK LINE
-        spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
+        if is_dog_flip:
+            winner_disp = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%)"
+            winner_table_rows.append({
+                'tier': '🐶 **DOG FLIP**', 'pick': f"**{proj_win}**", 'opp': away if proj_win == home else home,
+                'prob': f"**{win_prob * 100:.0f}%**", 'edge': f"**{edge_w_str}**", 'time': f"`{kickoff_str}`", 'sort': win_prob + 1.0
+            })
+        elif win_prob >= 0.70:
+            winner_disp = f"💎 **{proj_win}** ({win_prob * 100:.0f}%)"
+            winner_table_rows.append({
+                'tier': '💎 **HEAVY FAV**', 'pick': f"**{proj_win}**", 'opp': away if proj_win == home else home,
+                'prob': f"**{win_prob * 100:.0f}%**", 'edge': edge_w_str, 'time': f"`{kickoff_str}`", 'sort': win_prob
+            })
+        elif win_prob >= 0.62:
+            winner_disp = f"👑 **{proj_win}** ({win_prob * 100:.0f}%)"
+        else:
+            winner_disp = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
+
+        # 2. SPREAD LOGIC
+        spread_call, is_blowout_risk, is_sharp_sp = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
             diff = row['spread_diff']
@@ -1986,17 +1992,15 @@ def generate_master_signals():
             pick_team = home if diff >= 0 else away
             pick_str = format_spread_team(pick_team, home, mkt_margin)
             mkt_home = format_spread_team(home, home, mkt_margin)
-
-            # Model Fair Line from pick team's perspective
             proj_m = row['proj_margin']
             model_fair_line = format_spread_team(pick_team, home, proj_m)
 
-            sp_move = ""
+            sp_move_str = ""
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
                 open_str = format_spread_team(pick_team, home, open_s).replace(f"{pick_team} ", "")
-                sp_move = f" *(was {open_str})*"
+                sp_move_str = f" *(was {open_str})*"
                 if abs(mkt_margin - open_s) >= 2.5:
-                    is_sharp_move = True
+                    is_sharp_sp = True
                     sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Spread swung `{abs(mkt_margin - open_s):.1f} pts` (currently `{mkt_home}`)")
 
             abs_diff = abs(diff)
@@ -2009,43 +2013,47 @@ def generate_master_signals():
                 if "(Low Snaps)" in dog_qb or snaps < 150:
                     is_blowout_risk = True
                     spread_call = "⚠️ PASS (Blowout Risk)"
-                    blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts • {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
+                    blowout_risk_notes.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts • {cov_edge_pct:+.1f}% Edge){sp_move_str} vs. {home if pick_team == away else away} — *Rookie/backup QB {dog_qb} tail-risk.*")
 
             if not is_blowout_risk:
                 if abs_diff >= 2.0 and cov_prob > BREAKEVEN_PROB:
                     icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
-                    spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% • {cov_edge_pct:+.1f}% Edge){sp_move}"
-                    spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts • {cov_prob * 100:.1f}% Cov • **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                    spread_call = f"{icon} **{pick_str}**"
+                    notes = f"🐶 Dog Flip ({win_prob * 100:.0f}%)" if is_dog_flip else ("TNF Opener" if "Thu" in kickoff_str else ("MNF Finale" if "Mon" in kickoff_str else "—"))
                     
-                    # Model vs Book Line Card
-                    model_vs_book_rows.append({
-                        'time': kickoff_str,
-                        'matchup': f"{away} @ {home}",
-                        'type': f"SPREAD {icon}",
+                    spread_table_rows.append({
+                        'time': f"`{kickoff_str}`",
+                        'matchup': f"**{away} @ {home}**",
                         'pick': f"**{pick_str}**",
-                        'book': pick_str,
-                        'model': model_fair_line,
+                        'book': f"`{pick_str}`",
+                        'model': f"`{model_fair_line}`",
                         'edge': f"**+{abs_diff:.1f} pts**",
-                        'prob': f"{cov_prob * 100:.1f}% ({cov_edge_pct:+.1f}%)",
-                        'sort_val': abs_diff
+                        'cov': f"{cov_prob * 100:.1f}%",
+                        'notes': notes,
+                        'sort': abs_diff
                     })
-                else:
-                    spread_call = f"⚪ PASS ({mkt_home})"
-        else:
-            spread_call = "No Line"
 
-        # 3. TOTAL DECISION & MODEL VS BOOK LINE
+                    if abs_diff >= 4.5:
+                        marquee_edges.append({
+                            'market': 'SPREAD', 'matchup': f"**{away} @ {home}**", 'pick': f"**{pick_str}**",
+                            'book': f"`{pick_str}`", 'model': f"`{model_fair_line}`", 'edge': f"**+{abs_diff:.1f} pts**",
+                            'prob': f"{cov_prob * 100:.1f}% ({cov_edge_pct:+.1f}%)", 'sort': abs_diff
+                        })
+                else:
+                    spread_call = "⚪ PASS"
+
+        # 3. TOTAL LOGIC
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
             t_line = row['total_line']
             fair_tot = row.get('projected_fair_total', t_line)
             p_over, p_under = row['prob_over_market'], row['prob_under_market']
-            tot_move = ""
+            
+            tot_move_str = ""
             if pd.notnull(open_t) and abs(t_line - open_t) >= 0.5:
-                tot_move = f" *(was {open_t:.1f} {'📈' if t_line > open_t else '📉'})*"
+                tot_move_str = f" *(was {open_t:.1f} {'📈' if t_line > open_t else '📉'})*"
                 if abs(t_line - open_t) >= 3.0:
-                    is_sharp_move = True
                     sharp_alerts.append(f"- 🚨 **{away} @ {home}:** Total swung `{abs(t_line - open_t):.1f} pts` ({open_t:.1f} -> {t_line:.1f})")
 
             if p_over >= 0.53 or p_under >= 0.53:
@@ -2054,91 +2062,131 @@ def generate_master_signals():
                 tot_edge_pct = (prob - BREAKEVEN_PROB) * 100.0
                 total_dir = "OVER" if is_over else "UNDER"
                 icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
-                total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% • {tot_edge_pct:+.1f}% Edge){tot_move}"
-                total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% • **{tot_edge_pct:+.1f}% Edge** • Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
-                
-                # Model vs Book Line Card
-                tot_diff_pts = abs(fair_tot - t_line)
-                model_vs_book_rows.append({
-                    'time': kickoff_str,
-                    'matchup': f"{away} @ {home}",
-                    'type': f"TOTAL {icon}",
+                total_call = f"{icon} **{total_dir} {t_line:.1f}**"
+                diff_pts = abs(fair_tot - t_line)
+
+                w_notes = f"{env_badge} {tot_move_str}".strip()
+
+                total_table_rows.append({
+                    'time': f"`{kickoff_str}`",
+                    'matchup': f"**{away} @ {home}**",
                     'pick': f"**{total_dir} {t_line:.1f}**",
-                    'book': f"{t_line:.1f}",
-                    'model': f"{fair_tot:.1f}",
-                    'edge': f"**+{tot_diff_pts:.1f} pts**",
-                    'prob': f"{prob * 100:.1f}% ({tot_edge_pct:+.1f}%)",
-                    'sort_val': tot_diff_pts
+                    'book': f"`{t_line:.1f}`",
+                    'model': f"`{fair_tot:.1f}`",
+                    'edge': f"**+{diff_pts:.1f} pts**",
+                    'prob': f"{prob * 100:.1f}%",
+                    'notes': w_notes if w_notes else "—",
+                    'sort': diff_pts
                 })
-            else:
-                total_call = f"⚪ PASS ({t_line:.1f} • Proj: {fair_tot:.1f}){tot_move}"
-        else:
-            total_call = "No Line"
 
-        sharp_badge = " 🚨" if is_sharp_move else ""
-        matchup = f"{time_tag}{away} ({away_qb}{away_flag}{inj_tag_a}) @ {home} ({home_qb}{home_flag}{inj_tag_h}) {env_badge}{neutral_badge}{sharp_badge}"
+                if diff_pts >= 4.5:
+                    marquee_edges.append({
+                        'market': 'TOTAL', 'matchup': f"**{away} @ {home}**", 'pick': f"**{total_dir} {t_line:.1f}**",
+                        'book': f"`{t_line:.1f}`", 'model': f"`{fair_tot:.1f}`", 'edge': f"**+{diff_pts:.1f} pts**",
+                        'prob': f"{prob * 100:.1f}% ({tot_edge_pct:+.1f}%)", 'sort': diff_pts
+                    })
 
-        if today_weekday in ('thursday', 'friday', 'monday') and str(row.get('weekday', '')).strip().lower() == today_weekday:
-            primetime_spotlight.append(f"- {time_tag}**{away} @ {home}** (`{score}`) | {winner} | {spread_call} | {total_call}")
+        sharp_badge = " 🚨" if (is_sharp_sp or (pd.notnull(open_t) and abs(row.get('total_line', 0) - open_t) >= 3.0)) else ""
+        matchup_full = f"{away} @ {home}"
+        slate_table_rows.append({
+            'kickoff': f"`{kickoff_str}` {env_badge}{neutral_badge}{sharp_badge}".strip(),
+            'matchup': matchup_full,
+            'score': score,
+            'winner': winner_disp,
+            'spread': spread_call,
+            'total': total_call
+        })
 
-        table_rows.append({'Matchup': matchup, 'Projected Score': score, 'Projected Winner': winner, 'Spread Decision': spread_call, 'Total Decision': total_call})
+    spread_table_rows.sort(key=lambda x: x['sort'], reverse=True)
+    total_table_rows.sort(key=lambda x: x['sort'], reverse=True)
+    winner_table_rows.sort(key=lambda x: x['sort'], reverse=True)
+    marquee_edges.sort(key=lambda x: x['sort'], reverse=True)
 
-    spread_picks.sort(key=lambda x: x[0], reverse=True)
-    total_picks.sort(key=lambda x: x[0], reverse=True)
-    high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
-    dog_flips.sort(key=lambda x: x[0], reverse=True)
-    model_vs_book_rows.sort(key=lambda x: x['sort_val'], reverse=True)
-
+    # ---------------- BUILD REVAMPED MOBILE DASHBOARD ----------------
     dashboard = f"# 🏈 NFL Master Dashboard (v4.3 + Live ESPN Odds) — Week {current_week}\n\n"
-    dashboard += f"**Updated:** `{timestamp_str}` • **ESPN Live Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🏥` Starter Out\n\n"
+    dashboard += f"**Updated:** `{timestamp_str}` • **ESPN Live Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n\n"
+    dashboard += "---\n\n"
 
-    # CLEAN MODEL VS BOOK LINE DASHBOARD (NO KELLY UNITS)
-    dashboard += "## 🎯 Model vs. Book Line Discrepancies (Live Actionable Edges)\n"
-    dashboard += "*Comparing Model Projections directly against Live ESPN Odds. Edges ranked by size of mathematical point discrepancy.*\n\n"
-    if model_vs_book_rows:
-        dashboard += "| Kickoff | Matchup | Market | Pick | Book Line | Model Fair Line | Edge (Pts) | Cover Prob (Edge %) |\n"
-        dashboard += "|:-------:|:-------:|:------:|:----:|:---------:|:---------------:|:----------:|:-------------------:|\n"
-        for b in model_vs_book_rows:
-            dashboard += f"| `{b['time']}` | **{b['matchup']}** | {b['type']} | {b['pick']} | `{b['book']}` | `{b['model']}` | {b['edge']} | {b['prob']} |\n"
+    # 1. MARQUEE EDGES TABLE (Top Discrepancies)
+    dashboard += "### 💎 Marquee Discrepancies of the Week (Top Priority Edges)\n"
+    if marquee_edges:
+        dashboard += "| Market | Matchup | Pick | Book Line | Model Fair Line | Edge (Pts) | Cover Prob (Edge %) |\n"
+        dashboard += "|:------:|---------|:----:|:---------:|:---------------:|:----------:|:-------------------:|\n"
+        for m in marquee_edges:
+            dashboard += f"| {m['market']} | {m['matchup']} | {m['pick']} | {m['book']} | {m['model']} | {m['edge']} | {m['prob']} |\n"
         dashboard += "\n"
     else:
-        dashboard += "*No major point discrepancies detected this week. Lines are priced efficiently.*\n\n"
+        dashboard += "*Lines are tightly priced; no extreme discrepancies ($\ge 4.5$ pts) detected.*\n\n"
 
-    if sharp_alerts:
-        dashboard += "### 🚨 Sharp Market Move Alerts\n" + "\n".join(sharp_alerts) + "\n\n"
+    dashboard += "---\n\n"
+
+    # 2. ACTIONABLE SPREAD EDGES
+    dashboard += "## 🎯 Model vs. Book Line Action Boards\n\n"
+    dashboard += "### 📐 Actionable Spread Edges (Ranked by Point Discrepancy)\n"
+    if spread_table_rows:
+        dashboard += "| Kickoff | Matchup | Pick | Book | Model Fair | Edge | Cov % | Notes |\n"
+        dashboard += "|:-------:|---------|:----:|:----:|:----------:|:----:|:-----:|:-----:|\n"
+        for s in spread_table_rows:
+            dashboard += f"| {s['time']} | {s['matchup']} | {s['pick']} | {s['book']} | {s['model']} | {s['edge']} | {s['cov']} | {s['notes']} |\n"
+        dashboard += "\n"
+    else:
+        dashboard += "*No spread edges meeting the $\ge 2.0$ pt edge threshold active this week.*\n\n"
+
+    if blowout_risk_notes:
+        dashboard += "*⚠️ Pass Filter:* " + " • ".join([n.replace("- ⚠️ ", "") for n in blowout_risk_notes]) + "\n\n"
+
+    # 3. ACTIONABLE TOTAL EDGES
+    dashboard += "### 🔢 Actionable Over / Under Totals (Ranked by Point Discrepancy)\n"
+    if total_table_rows:
+        dashboard += "| Kickoff | Matchup | Pick | Book | Model Fair | Edge | Prob | Weather / Intel |\n"
+        dashboard += "|:-------:|---------|:----:|:----:|:----------:|:----:|:----:|:---------------:|\n"
+        for t in total_table_rows:
+            dashboard += f"| {t['time']} | {t['matchup']} | {t['pick']} | {t['book']} | {t['model']} | {t['edge']} | {t['prob']} | {t['notes']} |\n"
+        dashboard += "\n"
+    else:
+        dashboard += "*No totals meeting the $\ge 53\%$ probability threshold active this week.*\n\n"
+
+    dashboard += "---\n\n"
+
+    # 4. OUTRIGHT WINNERS & DOG FLIPS
+    dashboard += "## 🏆 Outright Winners & Underdog Flips\n"
+    if winner_table_rows:
+        dashboard += "| Tier | Pick | Opponent | Win Prob | Edge | Kickoff |\n"
+        dashboard += "|:----:|:----:|:--------:|:--------:|:----:|:-------:|\n"
+        for w in winner_table_rows:
+            dashboard += f"| {w['tier']} | {w['pick']} | {w['opp']} | {w['prob']} | {w['edge']} | {w['time']} |\n"
+        dashboard += "\n"
+    else:
+        dashboard += "*No 70%+ outright winners or underdog flips active.*\n\n"
+
+    dashboard += "---\n\n"
+
+    # 5. WEEK 14 FULL CHRONOLOGICAL SLATE
+    dashboard += f"## 📊 Week {current_week} Full Chronological Slate\n\n"
+    dashboard += "| Kickoff & Weather | Matchup | Projected Score | Outright Winner | Spread Call | Total Call |\n"
+    dashboard += "|:------------------|:-------:|:---------------:|:---------------:|:-----------:|:----------:|\n"
+    for r in slate_table_rows:
+        dashboard += f"| {r['kickoff']} | {r['matchup']} | {r['score']} | {r['winner']} | {r['spread']} | {r['total']} |\n"
+    dashboard += "\n---\n\n"
+
+    # 6. COLLAPSIBLE INTEL (Sharp Moves, QB Mismatches, Core Inactives)
+    if sharp_alerts or qb_alerts:
+        dashboard += "<details>\n<summary><b>🚨 Sharp Market Moves & QB Mismatches (Tap to Expand)</b></summary>\n\n"
+        if sharp_alerts:
+            dashboard += "### 🚨 Sharp Market Moves\n" + "\n".join(sharp_alerts) + "\n\n"
+        if qb_alerts:
+            dashboard += "### ⚠️ QB Consensus vs. Schedule Alerts\n" + "\n".join(qb_alerts) + "\n\n"
+        dashboard += "</details>\n\n"
+
     if injury_alerts:
-        dashboard += "### 🏥 Non-QB Core Starters Out (Impact Factored into Projections)\n" + "\n".join(injury_alerts) + "\n\n"
-    if qb_alerts:
-        dashboard += "### ⚠️ QB Mismatch Alert (Live Consensus vs Schedule)\n" + "\n".join(qb_alerts) + "\n\n"
-    if primetime_spotlight:
-        dashboard += f"## 🚨 Featured Games Today ({cst_now.strftime('%A')})\n" + "\n".join(primetime_spotlight) + "\n\n"
-
-    dashboard += "## 📐 Category 1: Actionable Spread Edges\n"
-    dashboard += ("\n".join([x[1] for x in spread_picks]) + "\n\n") if spread_picks else "*No actionable spread edges active this week.*\n\n"
-
-    if blowout_risks:
-        dashboard += "## ⚠️ Blowout Risk Warnings (Backup QBs on Heavy Dogs)\n" + "\n".join(blowout_risks) + "\n\n"
-
-    dashboard += "## 🔢 Category 2: Actionable Over / Under Totals\n"
-    dashboard += ("\n".join([x[1] for x in total_picks]) + "\n\n") if total_picks else "*No actionable totals edges active this week.*\n\n"
-
-    dashboard += "## 🏆 Category 3: High-Conviction Outright Winners (70%+) & 🐶 Underdog Flips\n"
-    if dog_flips: dashboard += "\n".join([x[1] for x in dog_flips]) + "\n"
-    if high_conviction_winners: dashboard += "\n".join([x[1] for x in high_conviction_winners]) + "\n"
-    if not dog_flips and not high_conviction_winners: dashboard += "*No 70%+ winners or underdog flips active.*\n"
-    dashboard += "\n"
-
-    dashboard += f"## 📊 Category 4: Week {current_week} Chronological Slate\n\n"
-    dashboard += "| Kickoff, Matchup & Weather | Projected Score | Winner | Spread | Total |\n"
-    dashboard += "|----------------------------|:---------------:|:------:|:------:|:-----:|\n"
-    for r in table_rows:
-        dashboard += f"| {r['Matchup']} | {r['Projected Score']} | {r['Projected Winner']} | {r['Spread Decision']} | {r['Total Decision']} |\n"
+        dashboard += "<details>\n<summary><b>🏥 Non-QB Core Starters Inactive Report (Tap to Expand)</b></summary>\n\n"
+        dashboard += "\n".join(injury_alerts) + "\n\n"
+        dashboard += "</details>\n\n"
 
     with open(os.path.join(config.REPORTS_DIR, 'master_signals.md'), 'w') as f:
         f.write(dashboard)
 
-    readme_content = dashboard + "\n---\n\n"
+    readme_content = dashboard + "---\n\n"
     scoring_path = os.path.join(config.REPORTS_DIR, 'forward_scoring.md')
     if os.path.exists(scoring_path):
         with open(scoring_path, 'r') as f:
@@ -2160,7 +2208,7 @@ def generate_master_signals():
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("Model vs. Book Line README.md updated successfully!")
+    print("Streamlined mobile-first README.md and signals updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
