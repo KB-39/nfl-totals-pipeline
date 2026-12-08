@@ -1623,6 +1623,12 @@ from live_rosters import get_live_starters
 
 BREAKEVEN_PROB = 0.5238
 
+def clean_str(val):
+    if pd.isna(val):
+        return ""
+    s = str(val).strip()
+    return "" if s.lower() == "nan" else s
+
 def format_spread_team(team, home, spread_line):
     if pd.isna(spread_line): return "No Line"
     if spread_line == 0: return f"{team} PK"
@@ -1680,7 +1686,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Clean v4.1 Master Dashboard (Zero Broken Pipes)...")
+    print("Generating Clean v4.1 Master Dashboard (Fixed NaN Injuries & Edge Labels)...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp): os.remove(lp)
@@ -1758,8 +1764,8 @@ def generate_master_signals():
         is_neutral = str(row.get('location', '')).strip().lower() == 'neutral'
         neutral_badge = " 🌍" if is_neutral else ""
 
-        sched_away = config.normalize_qb(str(row.get('away_qb_name', '')))
-        sched_home = config.normalize_qb(str(row.get('home_qb_name', '')))
+        sched_away = config.normalize_qb(clean_str(row.get('away_qb_name')))
+        sched_home = config.normalize_qb(clean_str(row.get('home_qb_name')))
         away_flag, home_flag = "", ""
         if sched_away and config.normalize_qb(live_starters.get(away, '')) != sched_away:
             away_flag = " ⚠️"
@@ -1768,8 +1774,9 @@ def generate_master_signals():
             home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        away_miss = str(row.get('away_missing_display', '') or '').strip()
-        home_miss = str(row.get('home_missing_display', '') or '').strip()
+        # Properly handle NaN empty strings so healthy teams NEVER get 🏥 or : nan
+        away_miss = clean_str(row.get('away_missing_display'))
+        home_miss = clean_str(row.get('home_missing_display'))
         if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
         if home_miss: injury_alerts.append(f"- 🏥 **{home}** *(vs {away})*: `{home_miss}`")
         inj_tag_a = " 🏥" if away_miss else ""
@@ -1779,10 +1786,10 @@ def generate_master_signals():
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION (No pipe | inside cells!)
+        # 1. WINNER CLASSIFICATION (Only display positive Win Edge >= 1%)
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
         win_edge = row.get('win_edge')
-        edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if pd.notnull(win_edge) else ""
+        edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if (pd.notnull(win_edge) and win_edge >= 0.01) else ""
         is_dog_flip = pd.notnull(mkt_margin) and mkt_margin != 0 and (proj_win != (home if mkt_margin > 0 else away))
         if is_dog_flip:
             winner = f"🐶 **{proj_win}** ({win_prob * 100:.0f}%{edge_w_str})"
@@ -1795,7 +1802,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION (No pipe | inside cells!)
+        # 2. SPREAD DECISION
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -1836,7 +1843,7 @@ def generate_master_signals():
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION (No pipe | inside cells!)
+        # 3. TOTAL DECISION
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -1934,7 +1941,7 @@ def generate_master_signals():
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("v4.1 Master README.md updated successfully!")
+    print("Clean v4.1 Master README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
