@@ -7,7 +7,6 @@ from sklearn.metrics import mean_absolute_error
 import config
 
 def get_unstarted_game_ids(schedules_df):
-    """Locks games strictly at kickoff timestamp (Eastern Time) using true DST zoneinfo."""
     ny_now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     unstarted = set()
     for _, r in schedules_df.iterrows():
@@ -26,7 +25,6 @@ def get_unstarted_game_ids(schedules_df):
     return unstarted
 
 def update_opening_lines(open_lines_path, curr_open):
-    """Stores first non-null opening lines without ever locking NaNs permanently."""
     if not os.path.exists(open_lines_path):
         curr_open.to_csv(open_lines_path, index=False)
         return
@@ -40,6 +38,27 @@ def update_opening_lines(open_lines_path, curr_open):
                 if pd.isna(old.loc[gid, col]) and pd.notnull(row.get(col)):
                     old.loc[gid, col] = row[col]
     old.reset_index().to_csv(open_lines_path, index=False)
+
+def lock_opening_picks(open_picks_path, unstarted_spreads, unstarted_totals):
+    """Permanently locks first-seen Tuesday Opening Projections + Lines once lines are posted."""
+    if len(unstarted_spreads) == 0 or len(unstarted_totals) == 0:
+        return
+    merged = pd.merge(
+        unstarted_spreads[['game_id', 'season', 'week', 'away_team', 'home_team', 'proj_margin', 'spread_line', 'spread_diff', 'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps']],
+        unstarted_totals[['game_id', 'total_line', 'projected_fair_total', 'market_diff', 'prob_over_market', 'prob_under_market']],
+        on='game_id', how='inner'
+    )
+    ready = merged[merged['spread_line'].notnull() & merged['total_line'].notnull()].copy()
+    if len(ready) == 0:
+        return
+
+    if os.path.exists(open_picks_path):
+        existing = pd.read_csv(open_picks_path)
+        new_rows = ready[~ready['game_id'].isin(set(existing['game_id']))]
+        if len(new_rows) > 0:
+            pd.concat([existing, new_rows], ignore_index=True).to_csv(open_picks_path, index=False)
+    else:
+        ready.to_csv(open_picks_path, index=False)
 
 def is_dog_pick(row):
     sl, pw = row.get('spread_line'), row.get('projected_winner')
@@ -93,8 +112,42 @@ def fmt_rec(hits, total):
         return "0–0", "—"
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
+def compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps):
+    if not os.path.exists(open_picks_path):
+        return ""
+    op = pd.read_csv(open_picks_path)
+    sched_fin = schedules[['game_id', 'home_score', 'away_score', 'spread_line', 'total_line', config.TARGET_COL]].dropna(subset=['home_score', 'away_score'])
+    sched_fin = sched_fin.rename(columns={'spread_line': 'close_spread', 'total_line': 'close_total'})
+    merged = pd.merge(op, sched_fin, on='game_id', how='inner')
+    if len(merged) == 0:
+        return "\n### 📈 Opening Line & CLV Tracker *(Locked from Week 14+)*\n*Tuesday opening picks are locked and awaiting Sunday/Monday final scores for CLV grading.*\n\n"
+
+    merged['actual_margin'] = merged['home_score'] - merged['away_score']
+    sp_hits, sp_tot = score_spread_bucket(merged, 2.0, 999.0, fallback_snaps)
+    tot_hits, tot_tot = score_total_bucket(merged, 0.53)
+
+    clv_vals = []
+    for _, r in merged.iterrows():
+        if pd.notnull(r.get('spread_diff')) and abs(r['spread_diff']) >= 2.0 and not is_blowout_risk_row(r, fallback_snaps):
+            if pd.notnull(r.get('close_spread')) and pd.notnull(r.get('spread_line')):
+                clv_vals.append((r['close_spread'] - r['spread_line']) if r['spread_diff'] >= 2.0 else (r['spread_line'] - r['close_spread']))
+        if pd.notnull(r.get('close_total')) and pd.notnull(r.get('total_line')):
+            if r.get('prob_over_market', 0) >= 0.53:
+                clv_vals.append(r['close_total'] - r['total_line'])
+            elif r.get('prob_under_market', 0) >= 0.53:
+                clv_vals.append(r['total_line'] - r['close_total'])
+
+    avg_clv = f"{np.mean(clv_vals):+.2f} pts" if clv_vals else "—"
+    beat_clv = f"{sum(1 for v in clv_vals if v > 0)}/{len(clv_vals)}" if clv_vals else "—"
+
+    txt = "\n### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*\n"
+    txt += f"- **Opening Spreads ($\ge 2.0$):** {fmt_rec(sp_hits, sp_tot)[0]} ({fmt_rec(sp_hits, sp_tot)[1]})\n"
+    txt += f"- **Opening Totals ($\ge 53\%$):** {fmt_rec(tot_hits, tot_tot)[0]} ({fmt_rec(tot_hits, tot_tot)[1]})\n"
+    txt += f"- **Closing Line Value (CLV):** `{avg_clv}` avg line move ({beat_clv} beat closing line)\n\n"
+    return txt
+
 def log_and_score():
-    print("Executing v3.2 DST-Aware Kickoff-Locked Forward Tracking...")
+    print("Executing v4.3 Opening-Locked + Closing Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -103,6 +156,7 @@ def log_and_score():
     hist_totals_path = os.path.join(config.LOGS_DIR, 'historical_totals_log.csv')
     hist_spreads_path = os.path.join(config.LOGS_DIR, 'historical_spreads_log.csv')
     open_lines_path = os.path.join(config.LOGS_DIR, 'opening_lines.csv')
+    open_picks_path = os.path.join(config.LOGS_DIR, 'opening_picks_log.csv')
 
     if not os.path.exists(totals_path) or not os.path.exists(spreads_path):
         return
@@ -123,10 +177,12 @@ def log_and_score():
         curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
         update_opening_lines(open_lines_path, curr_open)
 
-    # Lock strictly at kickoff timestamp
     unstarted_ids = get_unstarted_game_ids(schedules)
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
+
+    # Permanently lock Tuesday Opening Line Picks
+    lock_opening_picks(open_picks_path, fresh_spreads, fresh_totals)
 
     if os.path.exists(hist_totals_path):
         hist_totals = pd.read_csv(hist_totals_path)
@@ -203,6 +259,8 @@ def log_and_score():
     report += f"| 🔥 **Strong Totals (56%–59%)** | {fmt_rec(tot_str_h, tot_str_t)[0]} | {fmt_rec(tot_str_h, tot_str_t)[1]} |\n"
     report += f"| 👉 **Moderate Totals (53%–55%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
 
+    report += compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps)
+
     report += "### 📅 Performance by Week\n\n"
     report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
     for wk in sorted(scored_spreads['week'].dropna().unique(), reverse=True):
@@ -258,7 +316,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v3.2 performance report written: {report_path}")
+    print(f"v4.3 CLV & performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
