@@ -711,7 +711,6 @@ from sklearn.metrics import mean_absolute_error
 import config
 
 def get_unstarted_game_ids(schedules_df):
-    """Locks games strictly at kickoff timestamp (Eastern Time) using true DST zoneinfo."""
     ny_now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     unstarted = set()
     for _, r in schedules_df.iterrows():
@@ -730,7 +729,6 @@ def get_unstarted_game_ids(schedules_df):
     return unstarted
 
 def update_opening_lines(open_lines_path, curr_open):
-    """Stores first non-null opening lines without ever locking NaNs permanently."""
     if not os.path.exists(open_lines_path):
         curr_open.to_csv(open_lines_path, index=False)
         return
@@ -744,6 +742,27 @@ def update_opening_lines(open_lines_path, curr_open):
                 if pd.isna(old.loc[gid, col]) and pd.notnull(row.get(col)):
                     old.loc[gid, col] = row[col]
     old.reset_index().to_csv(open_lines_path, index=False)
+
+def lock_opening_picks(open_picks_path, unstarted_spreads, unstarted_totals):
+    """Permanently locks first-seen Tuesday Opening Projections + Lines once lines are posted."""
+    if len(unstarted_spreads) == 0 or len(unstarted_totals) == 0:
+        return
+    merged = pd.merge(
+        unstarted_spreads[['game_id', 'season', 'week', 'away_team', 'home_team', 'proj_margin', 'spread_line', 'spread_diff', 'away_qb_display', 'home_qb_display', 'away_qb_snaps', 'home_qb_snaps']],
+        unstarted_totals[['game_id', 'total_line', 'projected_fair_total', 'market_diff', 'prob_over_market', 'prob_under_market']],
+        on='game_id', how='inner'
+    )
+    ready = merged[merged['spread_line'].notnull() & merged['total_line'].notnull()].copy()
+    if len(ready) == 0:
+        return
+
+    if os.path.exists(open_picks_path):
+        existing = pd.read_csv(open_picks_path)
+        new_rows = ready[~ready['game_id'].isin(set(existing['game_id']))]
+        if len(new_rows) > 0:
+            pd.concat([existing, new_rows], ignore_index=True).to_csv(open_picks_path, index=False)
+    else:
+        ready.to_csv(open_picks_path, index=False)
 
 def is_dog_pick(row):
     sl, pw = row.get('spread_line'), row.get('projected_winner')
@@ -797,8 +816,42 @@ def fmt_rec(hits, total):
         return "0–0", "—"
     return f"**{hits}–{total - hits}**", f"{(hits / total) * 100:.1f}%"
 
+def compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps):
+    if not os.path.exists(open_picks_path):
+        return ""
+    op = pd.read_csv(open_picks_path)
+    sched_fin = schedules[['game_id', 'home_score', 'away_score', 'spread_line', 'total_line', config.TARGET_COL]].dropna(subset=['home_score', 'away_score'])
+    sched_fin = sched_fin.rename(columns={'spread_line': 'close_spread', 'total_line': 'close_total'})
+    merged = pd.merge(op, sched_fin, on='game_id', how='inner')
+    if len(merged) == 0:
+        return "\n### 📈 Opening Line & CLV Tracker *(Locked from Week 14+)*\n*Tuesday opening picks are locked and awaiting Sunday/Monday final scores for CLV grading.*\n\n"
+
+    merged['actual_margin'] = merged['home_score'] - merged['away_score']
+    sp_hits, sp_tot = score_spread_bucket(merged, 2.0, 999.0, fallback_snaps)
+    tot_hits, tot_tot = score_total_bucket(merged, 0.53)
+
+    clv_vals = []
+    for _, r in merged.iterrows():
+        if pd.notnull(r.get('spread_diff')) and abs(r['spread_diff']) >= 2.0 and not is_blowout_risk_row(r, fallback_snaps):
+            if pd.notnull(r.get('close_spread')) and pd.notnull(r.get('spread_line')):
+                clv_vals.append((r['close_spread'] - r['spread_line']) if r['spread_diff'] >= 2.0 else (r['spread_line'] - r['close_spread']))
+        if pd.notnull(r.get('close_total')) and pd.notnull(r.get('total_line')):
+            if r.get('prob_over_market', 0) >= 0.53:
+                clv_vals.append(r['close_total'] - r['total_line'])
+            elif r.get('prob_under_market', 0) >= 0.53:
+                clv_vals.append(r['total_line'] - r['close_total'])
+
+    avg_clv = f"{np.mean(clv_vals):+.2f} pts" if clv_vals else "—"
+    beat_clv = f"{sum(1 for v in clv_vals if v > 0)}/{len(clv_vals)}" if clv_vals else "—"
+
+    txt = "\n### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*\n"
+    txt += f"- **Opening Spreads ($\ge 2.0$):** {fmt_rec(sp_hits, sp_tot)[0]} ({fmt_rec(sp_hits, sp_tot)[1]})\n"
+    txt += f"- **Opening Totals ($\ge 53\%$):** {fmt_rec(tot_hits, tot_tot)[0]} ({fmt_rec(tot_hits, tot_tot)[1]})\n"
+    txt += f"- **Closing Line Value (CLV):** `{avg_clv}` avg line move ({beat_clv} beat closing line)\n\n"
+    return txt
+
 def log_and_score():
-    print("Executing v3.2 DST-Aware Kickoff-Locked Forward Tracking...")
+    print("Executing v4.3 Opening-Locked + Closing Forward Tracking...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -807,6 +860,7 @@ def log_and_score():
     hist_totals_path = os.path.join(config.LOGS_DIR, 'historical_totals_log.csv')
     hist_spreads_path = os.path.join(config.LOGS_DIR, 'historical_spreads_log.csv')
     open_lines_path = os.path.join(config.LOGS_DIR, 'opening_lines.csv')
+    open_picks_path = os.path.join(config.LOGS_DIR, 'opening_picks_log.csv')
 
     if not os.path.exists(totals_path) or not os.path.exists(spreads_path):
         return
@@ -827,10 +881,12 @@ def log_and_score():
         curr_open = pd.merge(latest_spreads[['game_id', 'spread_line']], latest_totals[['game_id', 'total_line']], on='game_id', how='outer')
         update_opening_lines(open_lines_path, curr_open)
 
-    # Lock strictly at kickoff timestamp
     unstarted_ids = get_unstarted_game_ids(schedules)
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
+
+    # Permanently lock Tuesday Opening Line Picks
+    lock_opening_picks(open_picks_path, fresh_spreads, fresh_totals)
 
     if os.path.exists(hist_totals_path):
         hist_totals = pd.read_csv(hist_totals_path)
@@ -907,6 +963,8 @@ def log_and_score():
     report += f"| 🔥 **Strong Totals (56%–59%)** | {fmt_rec(tot_str_h, tot_str_t)[0]} | {fmt_rec(tot_str_h, tot_str_t)[1]} |\n"
     report += f"| 👉 **Moderate Totals (53%–55%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
 
+    report += compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps)
+
     report += "### 📅 Performance by Week\n\n"
     report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
     for wk in sorted(scored_spreads['week'].dropna().unique(), reverse=True):
@@ -962,7 +1020,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v3.2 performance report written: {report_path}")
+    print(f"v4.3 CLV & performance report written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
@@ -1358,6 +1416,7 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
+from scipy.stats import norm
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
@@ -1382,19 +1441,19 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.2 Orthogonal Totals Projections...")
+    print("Generating v4.3 Opening-Value Orthogonal Totals...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     core_path = os.path.join(config.DATA_DIR, 'current_core_starters.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     mkt_reg_path = os.path.join(config.MODEL_DIR, 'tot_mkt_reg.pkl')
-    cal_path = os.path.join(config.MODEL_DIR, 'tot_prob_cal.pkl')
+    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(cal_path):
+    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(std_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -1404,7 +1463,7 @@ def generate_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(model_path, 'rb') as f: model = pickle.load(f)
     with open(mkt_reg_path, 'rb') as f: tot_mkt_reg = pickle.load(f)
-    with open(cal_path, 'rb') as f: tot_prob_cal = pickle.load(f)
+    with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
     with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
@@ -1484,7 +1543,7 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Unbiased Orthogonal Residual Signal: e_B = B - E[B | A]
+    # Unbiased Orthogonal Residual expressed in Market-Equivalent Points & Grounded 2*std Curve
     if 'total_line' in proj_data.columns:
         valid_mask = proj_data['total_line'].notnull()
         proj_data['market_diff'] = np.nan
@@ -1495,14 +1554,10 @@ def generate_projections():
             ft_vals = proj_data.loc[valid_mask, 'projected_fair_total'].values
             ortho_eb = ft_vals - tot_mkt_reg.predict(tl_vals.reshape(-1, 1))
             slope_c1 = float(tot_mkt_reg.coef_[0])
-            proj_data.loc[valid_mask, 'market_diff'] = (ortho_eb / slope_c1) if slope_c1 > 0.05 else ortho_eb
+            equiv_diff = (ortho_eb / slope_c1) if slope_c1 > 0.05 else ortho_eb
+            proj_data.loc[valid_mask, 'market_diff'] = equiv_diff
 
-            cal_coef = float(tot_prob_cal.coef_[0][0])
-            if cal_coef > 0:
-                p_over = tot_prob_cal.predict_proba(ortho_eb.reshape(-1, 1))[:, 1]
-            else:
-                print(" -> Note: Totals OOF slope <= 0; suppressing artificial total edges (p=0.50).")
-                p_over = np.full(len(ortho_eb), 0.50)
+            p_over = norm.cdf(equiv_diff / (2.0 * total_std))
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -1514,7 +1569,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.2 Orthogonal Totals saved to {out_path}")
+    print(f"Success! v4.3 Orthogonal Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1538,6 +1593,10 @@ if __name__ == "__main__":
 | 💎 **Extreme Totals ($\ge 60\%$)** | **5–7** | 41.7% |
 | 🔥 **Strong Totals (56%–59%)** | **7–4** | 63.6% |
 | 👉 **Moderate Totals (53%–55%)** | **5–6** | 45.5% |
+
+
+### 📈 Opening Line & CLV Tracker *(Locked from Week 14+)*
+*Tuesday opening picks are locked and awaiting Sunday/Monday final scores for CLV grading.*
 
 ### 📅 Performance by Week
 
@@ -2137,7 +2196,7 @@ from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
 
 def generate_spread_projections():
-    print("Generating v4.2 Orthogonal Direct Margin Spreads & Scores...")
+    print("Generating v4.3 Opening-Value Orthogonal Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -2146,14 +2205,13 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
-    sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
     sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path) or not os.path.exists(sp_cal_path):
+    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -2163,7 +2221,6 @@ def generate_spread_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(margin_path, 'rb') as f: margin_model = pickle.load(f)
     with open(win_cal_path, 'rb') as f: win_cal = pickle.load(f)
-    with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
     with open(sp_reg_path, 'rb') as f: sp_mkt_reg = pickle.load(f)
     with open(mstd_path, 'rb') as f: margin_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
@@ -2264,7 +2321,7 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
-    # Unbiased Orthogonal ATS Signal: e_sp = proj_margin - E[proj_margin | spread_line]
+    # Unbiased Orthogonal ATS Signal + Grounded 2*margin_std Cover Curve
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         valid_sp = proj_data['spread_line'].notnull()
@@ -2276,16 +2333,10 @@ def generate_spread_projections():
             pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
             ortho_sp = pm_vals - sp_mkt_reg.predict(sl_vals.reshape(-1, 1))
             slope_c1 = float(sp_mkt_reg.coef_[0])
-            proj_data.loc[valid_sp, 'spread_diff'] = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            equiv_diff = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            proj_data.loc[valid_sp, 'spread_diff'] = equiv_diff
 
-            sp_coef = float(spread_cal.coef_[0][0])
-            if sp_coef > 0:
-                p_home_cov = spread_cal.predict_proba(ortho_sp.reshape(-1, 1))[:, 1]
-                proj_data.loc[valid_sp, 'spread_cover_prob'] = np.where(ortho_sp >= 0, p_home_cov, 1.0 - p_home_cov)
-            else:
-                print(" -> Note: Spread OOF slope <= 0; suppressing artificial ATS probabilities (p=0.50).")
-                proj_data.loc[valid_sp, 'spread_cover_prob'] = 0.50
-
+            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(equiv_diff) / (2.0 * margin_std))
             blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
             mkt_home_win = norm.cdf(sl_vals / margin_std)
             blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
@@ -2299,7 +2350,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.2 Orthogonal spreads saved to {out_csv}")
+    print(f"Success! v4.3 Orthogonal spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()

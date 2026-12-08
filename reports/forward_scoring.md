@@ -16,6 +16,10 @@
 | 🔥 **Strong Totals (56%–59%)** | **7–4** | 63.6% |
 | 👉 **Moderate Totals (53%–55%)** | **5–6** | 45.5% |
 
+
+### 📈 Opening Line & CLV Tracker *(Locked from Week 14+)*
+*Tuesday opening picks are locked and awaiting Sunday/Monday final scores for CLV grading.*
+
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
