@@ -7,9 +7,10 @@ import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
+from espn_lines import fetch_espn_lines
 
 def generate_spread_projections():
-    print("Generating v4.3 Opening-Value Orthogonal Spreads & Scores...")
+    print("Generating v4.3 Grounded Spreads & Scores with ESPN Live Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -18,13 +19,13 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
-    sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
+    sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path):
+    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -55,6 +56,13 @@ def generate_spread_projections():
         print("No unplayed games remaining. Saving empty spread projections CSV.")
         pd.DataFrame(columns=empty_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'), index=False)
         return
+
+    # Ingest ESPN live spreads
+    espn_odds = fetch_espn_lines()
+    if len(espn_odds) > 0 and 'espn_spread' in espn_odds.columns:
+        upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_spread']], on=['home_team', 'away_team'], how='left')
+        upcoming_games['spread_line'] = upcoming_games['espn_spread'].fillna(upcoming_games['spread_line'])
+        upcoming_games = upcoming_games.drop(columns=['espn_spread'])
 
     w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
@@ -134,7 +142,7 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
-    # Unbiased Orthogonal ATS Signal + Grounded 2*margin_std Cover Curve
+    # Unbiased Orthogonal Residual
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         valid_sp = proj_data['spread_line'].notnull()
@@ -145,8 +153,8 @@ def generate_spread_projections():
             sl_vals = proj_data.loc[valid_sp, 'spread_line'].values
             pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
             ortho_sp = pm_vals - sp_mkt_reg.predict(sl_vals.reshape(-1, 1))
-            slope_c1 = float(sp_mkt_reg.coef_[0])
-            equiv_diff = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            slope_c1 = max(float(sp_mkt_reg.coef_[0]), 0.60)
+            equiv_diff = ortho_sp / slope_c1
             proj_data.loc[valid_sp, 'spread_diff'] = equiv_diff
 
             proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(equiv_diff) / (2.0 * margin_std))
@@ -163,7 +171,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.3 Orthogonal spreads saved to {out_csv}")
+    print(f"Success! v4.3 Grounded spreads with ESPN odds saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
