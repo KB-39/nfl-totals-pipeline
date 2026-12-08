@@ -1158,7 +1158,8 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from sklearn.linear_model import Ridge
+from scipy.stats import pearsonr
+from sklearn.linear_model import Ridge, LinearRegression, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -1166,8 +1167,31 @@ from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_squared_error
 import config
 
+def compute_oof_orthogonal_test(oof_preds, lines, actuals, seasons):
+    """Computes strictly out-of-fold orthogonal residuals e_B = B - E[B | A] across seasons."""
+    gkf = GroupKFold(n_splits=len(np.unique(seasons)))
+    oof_eb = np.zeros(len(oof_preds))
+    for tr_idx, val_idx in gkf.split(oof_preds, actuals, groups=seasons):
+        reg = LinearRegression().fit(lines[tr_idx].reshape(-1, 1), oof_preds[tr_idx])
+        oof_eb[val_idx] = oof_preds[val_idx] - reg.predict(lines[val_idx].reshape(-1, 1))
+    full_reg = LinearRegression().fit(lines.reshape(-1, 1), oof_preds)
+    return oof_eb, full_reg
+
+def eval_ortho_performance(eb, lines, actuals):
+    valid = actuals != lines
+    if valid.sum() < 10:
+        return 0.0, 1.0, 0, 0, 0, 0
+    eb_v, act_v, line_v = eb[valid], actuals[valid], lines[valid]
+    r_val, p_val = pearsonr(eb_v, act_v - line_v)
+    hits_all = int(((eb_v > 0) == (act_v > line_v)).sum())
+    tot_all = int(len(eb_v))
+    strong = np.abs(eb_v) >= 1.5
+    hits_str = int(((eb_v[strong] > 0) == (act_v[strong] > line_v[strong])).sum()) if strong.any() else 0
+    tot_str = int(strong.sum())
+    return float(r_val), float(p_val), hits_all, tot_all, hits_str, tot_str
+
 def train_and_evaluate():
-    print("Training v4.1 Totals Model (Non-QB Injuries, Tempo, PROE, ST, Stable EPA, Wind x Pass)...")
+    print("Training v4.2 Totals Model + Orthogonal Market Alpha Test...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -1211,59 +1235,72 @@ def train_and_evaluate():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     ensemble = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     ensemble.fit(X_train, y_train)
-    print(f" -> v4.1 Totals Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
-
     total_std = float(np.std(y_train - oof_preds, ddof=1))
+
+    # Orthogonal Residual Test on Training OOF (2022-2025)
+    tr_mask = train_df['total_line'].notnull().values
+    tr_lines = train_df.loc[tr_mask, 'total_line'].values
+    tr_acts = y_train.values[tr_mask]
+    tr_seasons = train_df.loc[tr_mask, 'season'].values
+    oof_eb, tot_mkt_reg = compute_oof_orthogonal_test(oof_preds[tr_mask], tr_lines, tr_acts, tr_seasons)
+    oof_r, oof_p, oof_h, oof_t, oof_sh, oof_st = eval_ortho_performance(oof_eb, tr_lines, tr_acts)
+
+    # Fit Calibrator on Orthogonal Residuals
+    valid_cal = tr_acts != tr_lines
+    tot_prob_cal = LogisticRegression(fit_intercept=False)
+    tot_prob_cal.fit(oof_eb[valid_cal].reshape(-1, 1), (tr_acts[valid_cal] > tr_lines[valid_cal]).astype(int))
+    cal_coef = float(tot_prob_cal.coef_[0][0])
 
     with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'wb') as f: pickle.dump(ensemble, f)
     with open(os.path.join(config.MODEL_DIR, 'total_std.pkl'), 'wb') as f: pickle.dump(total_std, f)
+    with open(os.path.join(config.MODEL_DIR, 'tot_mkt_reg.pkl'), 'wb') as f: pickle.dump(tot_mkt_reg, f)
+    with open(os.path.join(config.MODEL_DIR, 'tot_prob_cal.pkl'), 'wb') as f: pickle.dump(tot_prob_cal, f)
 
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.1 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.2 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
     test_ens = ensemble.predict(X_test)
-    test_ridge = ensemble.named_estimators_['ridge'].predict(X_test)
     baseline_pred = np.full(len(y_test), y_train.mean())
-    
     ens_rmse = np.sqrt(mean_squared_error(y_test, test_ens))
-    ridge_rmse = np.sqrt(mean_squared_error(y_test, test_ridge))
     base_rmse = np.sqrt(mean_squared_error(y_test, baseline_pred))
-    rmse_imp = base_rmse - ens_rmse
 
-    mkt_mask = test_df['total_line'].notnull()
-    mkt_rmse = np.sqrt(mean_squared_error(y_test[mkt_mask], test_df.loc[mkt_mask, 'total_line'])) if mkt_mask.any() else np.nan
+    mkt_mask = test_df['total_line'].notnull().values
+    mkt_rmse = np.sqrt(mean_squared_error(y_test.values[mkt_mask], test_df.loc[mkt_mask, 'total_line'].values)) if mkt_mask.any() else np.nan
+    test_lines = test_df.loc[mkt_mask, 'total_line'].values
+    test_eb = test_ens[mkt_mask] - tot_mkt_reg.predict(test_lines.reshape(-1, 1))
+    te_r, te_p, te_h, te_t, te_sh, te_st = eval_ortho_performance(test_eb, test_lines, y_test.values[mkt_mask])
 
-    report = f"""# v4.1 Full-Metrics Totals Model Evaluation
+    oof_pct = f"{(oof_h/oof_t)*100:.1f}%" if oof_t > 0 else "—"
+    oof_spct = f"{(oof_sh/oof_st)*100:.1f}%" if oof_st > 0 else "—"
+    te_pct = f"{(te_h/te_t)*100:.1f}%" if te_t > 0 else "—"
+    te_spct = f"{(te_sh/te_st)*100:.1f}%" if te_st > 0 else "—"
 
-## Setup
-- **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
-- **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **Empirical Residual STD:** `{total_std:.2f}` points
+    report = f"""# v4.2 Totals Model & Orthogonal Alpha Evaluation
 
-## Mathematical Performance (2026 Holdout)
+## Raw Football Accuracy (2026 Holdout: {len(test_df)} games)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
-| **RidgeCV Only** | {ridge_rmse:.4f} |
-| **v4.1 Learned Ensemble** | **{ens_rmse:.4f}** |
+| **v4.2 Learned Ensemble** (`alpha={best_alpha}`, Ridge `{best_w:.2f}` / GBT `{1.0 - best_w:.2f}`) | **{ens_rmse:.4f}** |
 | **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
-**Improvement over Baseline:** {rmse_imp:+.4f} points per game.
-**Status:** {'✅ ACCEPTED' if rmse_imp > 0 else '⚠️ REVIEW'}
+## 🔬 Orthogonal Market Alpha Test (`e_B = Proj - E[Proj | Market_Line]`)
+*Tests whether the model adds genuine predictive signal **on top of** NFL closing totals without shrinkage bias:*
 
-### Learned Ridge Component Weights
+| Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
+|--------|:-----------:|:---------:|:-------------:|:---------------------:|
+| **2022–2025 OOF ({oof_t} games)** | `{oof_r:+.4f}` | `{oof_p:.4f}` | **{oof_h}–{oof_t - oof_h}** ({oof_pct}) | **{oof_sh}–{oof_st - oof_sh}** ({oof_spct}) |
+| **2026 Holdout ({te_t} games)** | `{te_r:+.4f}` | `{te_p:.4f}` | **{te_h}–{te_t - te_h}** ({te_pct}) | **{te_sh}–{te_st - te_sh}** ({te_spct}) |
+
+- **Calibrator Logit Slope:** `{cal_coef:+.4f}` ({'✅ Positive Signal' if cal_coef > 0 else '❌ Zero/Negative Closing-Line Alpha'})
 """
-    for feat, coef in zip(feature_cols, ensemble.named_estimators_['ridge'].named_steps['ridge'].coef_):
-        report += f"- **{feat}:** {coef:+.4f}\n"
-
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v4.1 evaluation written: {report_path}")
+    print(f"Totals v4.2 orthogonal audit written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
@@ -1321,7 +1358,6 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from scipy.stats import norm
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
@@ -1346,18 +1382,19 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.1 Grounded Totals (Non-QB Injuries + Honest Edge %)...")
+    print("Generating v4.2 Orthogonal Totals Projections...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     core_path = os.path.join(config.DATA_DIR, 'current_core_starters.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
+    mkt_reg_path = os.path.join(config.MODEL_DIR, 'tot_mkt_reg.pkl')
+    cal_path = os.path.join(config.MODEL_DIR, 'tot_prob_cal.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(std_path):
+    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(cal_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -1366,7 +1403,8 @@ def generate_projections():
     qb_ratings_df = pd.read_csv(qb_ratings_path)
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(model_path, 'rb') as f: model = pickle.load(f)
-    with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
+    with open(mkt_reg_path, 'rb') as f: tot_mkt_reg = pickle.load(f)
+    with open(cal_path, 'rb') as f: tot_prob_cal = pickle.load(f)
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
     with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
@@ -1446,15 +1484,25 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Grounded 50/50 Market-Blended Uncertainty (2.0 * total_std)
+    # Unbiased Orthogonal Residual Signal: e_B = B - E[B | A]
     if 'total_line' in proj_data.columns:
-        proj_data['market_diff'] = proj_data['projected_fair_total'] - proj_data['total_line']
         valid_mask = proj_data['total_line'].notnull()
+        proj_data['market_diff'] = np.nan
         proj_data['prob_over_market'] = np.nan
         proj_data['prob_under_market'] = np.nan
         if valid_mask.any():
-            diffs = proj_data.loc[valid_mask, 'market_diff'].values
-            p_over = norm.cdf(diffs / (2.0 * total_std))
+            tl_vals = proj_data.loc[valid_mask, 'total_line'].values
+            ft_vals = proj_data.loc[valid_mask, 'projected_fair_total'].values
+            ortho_eb = ft_vals - tot_mkt_reg.predict(tl_vals.reshape(-1, 1))
+            slope_c1 = float(tot_mkt_reg.coef_[0])
+            proj_data.loc[valid_mask, 'market_diff'] = (ortho_eb / slope_c1) if slope_c1 > 0.05 else ortho_eb
+
+            cal_coef = float(tot_prob_cal.coef_[0][0])
+            if cal_coef > 0:
+                p_over = tot_prob_cal.predict_proba(ortho_eb.reshape(-1, 1))[:, 1]
+            else:
+                print(" -> Note: Totals OOF slope <= 0; suppressing artificial total edges (p=0.50).")
+                p_over = np.full(len(ortho_eb), 0.50)
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -1466,7 +1514,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.1 Grounded Totals saved to {out_path}")
+    print(f"Success! v4.2 Orthogonal Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1523,86 +1571,45 @@ if __name__ == "__main__":
 
 
 ==================== FILE: reports/model_evaluation.md ====================
-# v4.1 Full-Metrics Totals Model Evaluation
+# v4.2 Totals Model & Orthogonal Alpha Evaluation
 
-## Setup
-- **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (193 games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha=1000.0`, weight `1.00`) + Regularized GBT (weight `0.00`)
-- **Empirical Residual STD:** `13.31` points
-
-## Mathematical Performance (2026 Holdout)
+## Raw Football Accuracy (2026 Holdout: 193 games)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | 14.3264 |
-| **RidgeCV Only** | 13.9752 |
-| **v4.1 Learned Ensemble** | **13.9752** |
+| **v4.2 Learned Ensemble** (`alpha=1000.0`, Ridge `1.00` / GBT `0.00`) | **13.9752** |
 | **Market Closing Total (Reference)** | 13.2904 |
 
-**Improvement over Baseline:** +0.3512 points per game.
-**Status:** ✅ ACCEPTED
+## 🔬 Orthogonal Market Alpha Test (`e_B = Proj - E[Proj | Market_Line]`)
+*Tests whether the model adds genuine predictive signal **on top of** NFL closing totals without shrinkage bias:*
 
-### Learned Ridge Component Weights
-- **home_rolling_adj_pass_off_epa:** +0.3111
-- **home_rolling_adj_rush_off_epa:** +0.5162
-- **home_rolling_adj_stable_off_epa:** +0.4254
-- **home_rolling_adj_pass_def_epa:** +0.2263
-- **home_rolling_adj_rush_def_epa:** +0.1224
-- **home_rolling_adj_stable_def_epa:** +0.2366
-- **home_rolling_off_sec_per_play:** +0.0063
-- **home_rolling_off_pass_oe:** +0.3019
-- **home_rolling_off_pass_rate:** -0.1596
-- **home_rolling_off_explosive_rate:** +0.0796
-- **home_rolling_off_redzone_td_rate:** +0.4415
-- **home_rolling_def_explosive_rate:** -0.4340
-- **home_rolling_def_redzone_td_rate:** +0.1963
-- **home_rolling_st_epa:** +0.3760
-- **home_rolling_qb_epa:** +0.6429
-- **home_rolling_qb_delta:** +0.4041
-- **home_missing_off_snaps:** +0.3086
-- **home_missing_def_snaps:** +0.0178
-- **away_rolling_adj_pass_off_epa:** +0.1766
-- **away_rolling_adj_rush_off_epa:** +0.3613
-- **away_rolling_adj_stable_off_epa:** +0.3054
-- **away_rolling_adj_pass_def_epa:** +0.0353
-- **away_rolling_adj_rush_def_epa:** -0.0944
-- **away_rolling_adj_stable_def_epa:** +0.1084
-- **away_rolling_off_sec_per_play:** +0.1657
-- **away_rolling_off_pass_oe:** +0.3854
-- **away_rolling_off_pass_rate:** +0.1755
-- **away_rolling_off_explosive_rate:** +0.3844
-- **away_rolling_off_redzone_td_rate:** +0.0460
-- **away_rolling_def_explosive_rate:** +0.2722
-- **away_rolling_def_redzone_td_rate:** +0.2044
-- **away_rolling_st_epa:** -0.0793
-- **away_rolling_qb_epa:** +0.3407
-- **away_rolling_qb_delta:** +0.0992
-- **away_missing_off_snaps:** -0.1876
-- **away_missing_def_snaps:** +0.1372
-- **is_dome:** +0.3165
-- **wind:** -0.4185
-- **temp:** +0.4371
-- **div_game:** -0.3609
-- **wind_x_pass:** -0.4457
-- **home_rest:** -0.0652
-- **away_rest:** -0.3609
+| Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
+|--------|:-----------:|:---------:|:-------------:|:---------------------:|
+| **2022–2025 OOF (1079 games)** | `+0.0302` | `0.3219` | **557–522** (51.6%) | **268–247** (52.0%) |
+| **2026 Holdout (193 games)** | `-0.0425` | `0.5573` | **98–95** (50.8%) | **42–38** (52.5%) |
+
+- **Calibrator Logit Slope:** `+0.0079` (✅ Positive Signal)
 
 
 ==================== FILE: reports/spread_model_evaluation.md ====================
-# v4.1 Full-Metrics Direct Margin Evaluation
+# v4.2 Direct Margin & Orthogonal ATS Alpha Evaluation
 
-## Setup
-- **Training Seasons:** [2022, 2023, 2024, 2025] (1087 games)
-- **Holdout Test Season:** [2026] (193 games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha=500.0`, weight `1.00`) + Regularized GBT (weight `0.00`)
-- **Empirical Margin Residual STD:** `12.84` points
-
-## Mathematical Performance vs. Market Baseline (2026 Holdout)
+## Raw Football Performance (2026 Holdout: 193 games)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | 10.87 pts |
-| **v4.1 Learned Ensemble** | **63.5%** | 0.2231 | **9.92 pts** |
+| **v4.2 Learned Ensemble** (`alpha=500.0`, `1.00` / `0.00`) | **63.5%** | 0.2231 | **9.92 pts** |
 | **Market Closing Spread (Reference)** | 67.7% | 0.2116 | 9.35 pts |
+
+## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
+*Eliminates underdog shrinkage bias cleanly and tests true ATS edge across 1,260+ games:*
+
+| Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
+|--------|:-----------:|:---------:|:-------------:|:---------------------:|
+| **2022–2025 OOF (1058 games)** | `+0.0287` | `0.3505` | **550–508** (52.0%) | **328–298** (52.4%) |
+| **2026 Holdout (186 games)** | `+0.0452` | `0.5404` | **94–92** (50.5%) | **53–61** (46.5%) |
+
+- **ATS Calibrator Logit Slope:** `+0.0331` (✅ Positive Signal)
 
 
 ==================== FILE: requirements.txt ====================
@@ -1952,8 +1959,8 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from scipy.stats import norm
-from sklearn.linear_model import Ridge, LogisticRegression
+from scipy.stats import norm, pearsonr
+from sklearn.linear_model import Ridge, LinearRegression, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -1961,8 +1968,30 @@ from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_loss
 import config
 
+def compute_oof_orthogonal_test(oof_preds, lines, actuals, seasons):
+    gkf = GroupKFold(n_splits=len(np.unique(seasons)))
+    oof_eb = np.zeros(len(oof_preds))
+    for tr_idx, val_idx in gkf.split(oof_preds, actuals, groups=seasons):
+        reg = LinearRegression().fit(lines[tr_idx].reshape(-1, 1), oof_preds[tr_idx])
+        oof_eb[val_idx] = oof_preds[val_idx] - reg.predict(lines[val_idx].reshape(-1, 1))
+    full_reg = LinearRegression().fit(lines.reshape(-1, 1), oof_preds)
+    return oof_eb, full_reg
+
+def eval_ortho_ats(eb, lines, actuals):
+    valid = actuals != lines
+    if valid.sum() < 10:
+        return 0.0, 1.0, 0, 0, 0, 0
+    eb_v, act_v, line_v = eb[valid], actuals[valid], lines[valid]
+    r_val, p_val = pearsonr(eb_v, act_v - line_v)
+    hits_all = int(((eb_v > 0) == (act_v > line_v)).sum())
+    tot_all = int(len(eb_v))
+    strong = np.abs(eb_v) >= 1.5
+    hits_str = int(((eb_v[strong] > 0) == (act_v[strong] > line_v[strong])).sum()) if strong.any() else 0
+    tot_str = int(strong.sum())
+    return float(r_val), float(p_val), hits_all, tot_all, hits_str, tot_str
+
 def train_spread_models():
-    print("Training v4.1 Direct Margin Model (Non-QB Injuries, Tempo, PROE, ST, Stable EPA)...")
+    print("Training v4.2 Direct Margin Model + Orthogonal ATS Alpha Test...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -2007,29 +2036,35 @@ def train_spread_models():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     margin_ens = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     margin_ens.fit(X_train, y_train)
-    print(f" -> v4.1 Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
-
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
     win_mask = y_train != 0
     win_cal = LogisticRegression(fit_intercept=False)
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
 
-    sp_mask = train_df['spread_line'].notnull() & (y_train != train_df['spread_line'])
-    X_sp_cal = (oof_margin[sp_mask] - train_df.loc[sp_mask, 'spread_line']).values.reshape(-1, 1)
-    y_sp_cal = (y_train[sp_mask] > train_df.loc[sp_mask, 'spread_line']).astype(int)
+    # Orthogonal Residual Test on Training OOF (2022-2025)
+    tr_mask = train_df['spread_line'].notnull().values
+    tr_lines = train_df.loc[tr_mask, 'spread_line'].values
+    tr_acts = y_train.values[tr_mask]
+    tr_seasons = train_df.loc[tr_mask, 'season'].values
+    oof_eb, sp_mkt_reg = compute_oof_orthogonal_test(oof_margin[tr_mask], tr_lines, tr_acts, tr_seasons)
+    oof_r, oof_p, oof_h, oof_t, oof_sh, oof_st = eval_ortho_ats(oof_eb, tr_lines, tr_acts)
+
+    valid_cal = tr_acts != tr_lines
     spread_cal = LogisticRegression(fit_intercept=False)
-    spread_cal.fit(X_sp_cal, y_sp_cal)
+    spread_cal.fit(oof_eb[valid_cal].reshape(-1, 1), (tr_acts[valid_cal] > tr_lines[valid_cal]).astype(int))
+    sp_coef = float(spread_cal.coef_[0][0])
 
     with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f: pickle.dump(margin_ens, f)
     with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f: pickle.dump(win_cal, f)
     with open(os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl'), 'wb') as f: pickle.dump(spread_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl'), 'wb') as f: pickle.dump(sp_mkt_reg, f)
     with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f: pickle.dump(margin_std, f)
 
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -2045,8 +2080,7 @@ def train_spread_models():
 
     mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
     if mkt_mask.any():
-        mkt_actuals = y_test[mkt_mask]
-        mkt_lines = test_df.loc[mkt_mask, 'spread_line']
+        mkt_actuals, mkt_lines = y_test[mkt_mask], test_df.loc[mkt_mask, 'spread_line']
         mkt_acc = accuracy_score((mkt_actuals > 0).astype(int), (mkt_lines > 0).astype(int))
         mkt_margin_std = float(np.std(mkt_actuals - mkt_lines, ddof=1))
         mkt_brier = brier_score_loss((mkt_actuals > 0).astype(int), norm.cdf(mkt_lines / mkt_margin_std))
@@ -2054,24 +2088,38 @@ def train_spread_models():
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v4.1 Full-Metrics Direct Margin Evaluation
+    sp_te_mask = test_df['spread_line'].notnull().values
+    te_lines = test_df.loc[sp_te_mask, 'spread_line'].values
+    test_eb = test_margin[sp_te_mask] - sp_mkt_reg.predict(te_lines.reshape(-1, 1))
+    te_r, te_p, te_h, te_t, te_sh, te_st = eval_ortho_ats(test_eb, te_lines, y_test.values[sp_te_mask])
 
-## Setup
-- **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
-- **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
+    oof_pct = f"{(oof_h/oof_t)*100:.1f}%" if oof_t > 0 else "—"
+    oof_spct = f"{(oof_sh/oof_st)*100:.1f}%" if oof_st > 0 else "—"
+    te_pct = f"{(te_h/te_t)*100:.1f}%" if te_t > 0 else "—"
+    te_spct = f"{(te_sh/te_st)*100:.1f}%" if te_st > 0 else "—"
 
-## Mathematical Performance vs. Market Baseline (2026 Holdout)
+    report = f"""# v4.2 Direct Margin & Orthogonal ATS Alpha Evaluation
+
+## Raw Football Performance (2026 Holdout: {len(test_df)} games)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v4.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v4.2 Learned Ensemble** (`alpha={best_alpha}`, `{best_w:.2f}` / `{1.0 - best_w:.2f}`) | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
+
+## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
+*Eliminates underdog shrinkage bias cleanly and tests true ATS edge across 1,260+ games:*
+
+| Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
+|--------|:-----------:|:---------:|:-------------:|:---------------------:|
+| **2022–2025 OOF ({oof_t} games)** | `{oof_r:+.4f}` | `{oof_p:.4f}` | **{oof_h}–{oof_t - oof_h}** ({oof_pct}) | **{oof_sh}–{oof_st - oof_sh}** ({oof_spct}) |
+| **2026 Holdout ({te_t} games)** | `{te_r:+.4f}` | `{te_p:.4f}` | **{te_h}–{te_t - te_h}** ({te_pct}) | **{te_sh}–{te_st - te_sh}** ({te_spct}) |
+
+- **ATS Calibrator Logit Slope:** `{sp_coef:+.4f}` ({'✅ Positive Signal' if sp_coef > 0 else '❌ Zero/Negative Closing-Line Alpha'})
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v4.1 evaluation written: {report_path}")
+    print(f"Spread v4.2 orthogonal audit written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
@@ -2089,7 +2137,7 @@ from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
 
 def generate_spread_projections():
-    print("Generating v4.1 Grounded Spreads & Scores (with Honest Cover & Win Edge %)...")
+    print("Generating v4.2 Orthogonal Direct Margin Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -2098,12 +2146,14 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
+    sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
+    sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
+    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path) or not os.path.exists(sp_cal_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -2113,6 +2163,8 @@ def generate_spread_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(margin_path, 'rb') as f: margin_model = pickle.load(f)
     with open(win_cal_path, 'rb') as f: win_cal = pickle.load(f)
+    with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
+    with open(sp_reg_path, 'rb') as f: sp_mkt_reg = pickle.load(f)
     with open(mstd_path, 'rb') as f: margin_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
@@ -2212,18 +2264,28 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
+    # Unbiased Orthogonal ATS Signal: e_sp = proj_margin - E[proj_margin | spread_line]
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
-        proj_data['spread_diff'] = proj_data['proj_margin'] - proj_data['spread_line']
         valid_sp = proj_data['spread_line'].notnull()
+        proj_data['spread_diff'] = np.nan
         proj_data['spread_cover_prob'] = np.nan
         proj_data['win_edge'] = np.nan
         if valid_sp.any():
-            diffs = proj_data.loc[valid_sp, 'spread_diff'].values
             sl_vals = proj_data.loc[valid_sp, 'spread_line'].values
             pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
-            # Grounded 50/50 market-blended probabilities
-            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(diffs) / (2.0 * margin_std))
+            ortho_sp = pm_vals - sp_mkt_reg.predict(sl_vals.reshape(-1, 1))
+            slope_c1 = float(sp_mkt_reg.coef_[0])
+            proj_data.loc[valid_sp, 'spread_diff'] = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+
+            sp_coef = float(spread_cal.coef_[0][0])
+            if sp_coef > 0:
+                p_home_cov = spread_cal.predict_proba(ortho_sp.reshape(-1, 1))[:, 1]
+                proj_data.loc[valid_sp, 'spread_cover_prob'] = np.where(ortho_sp >= 0, p_home_cov, 1.0 - p_home_cov)
+            else:
+                print(" -> Note: Spread OOF slope <= 0; suppressing artificial ATS probabilities (p=0.50).")
+                proj_data.loc[valid_sp, 'spread_cover_prob'] = 0.50
+
             blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
             mkt_home_win = norm.cdf(sl_vals / margin_std)
             blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
@@ -2237,7 +2299,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.1 Grounded spreads saved to {out_csv}")
+    print(f"Success! v4.2 Orthogonal spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
@@ -2251,28 +2313,23 @@ import pandas as pd
 import config
 
 def run_validation_gate():
-    print("Running v3.2 CI Pre-Commit Validation Gate...")
+    print("Running v4.2 CI Pre-Commit Validation Gate...")
 
-    # 1. Hard Temporal Separation on Actual Season Data
     df = pd.read_csv(os.path.join(config.DATA_DIR, 'modeling_features.csv'))
     train_data = df[df['season'].isin(config.TRAIN_YEARS)]
     test_data = df[df['season'].isin(config.TEST_YEARS)]
     
     if len(test_data) > 0:
         max_train_season = int(train_data['season'].max())
-        min_test_season = int(test_data['season'].max())
+        min_test_season = int(test_data['season'].min())
         assert max_train_season < min_test_season, f"CRITICAL: Train season ({max_train_season}) >= Test season ({min_test_season})!"
 
-    # 2. Load Models & Check Schema Attributes
-    with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'rb') as f:
-        tot_model = pickle.load(f)
-    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'rb') as f:
-        sp_model = pickle.load(f)
+    with open(os.path.join(config.MODEL_DIR, 'ridge_model.pkl'), 'rb') as f: tot_model = pickle.load(f)
+    with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'rb') as f: sp_model = pickle.load(f)
 
     assert hasattr(tot_model, 'feature_names_in_') and len(tot_model.feature_names_in_) >= 20, "Totals schema missing feature_names_in_!"
     assert hasattr(sp_model, 'feature_names_in_') and len(sp_model.feature_names_in_) >= 20, "Margin schema missing feature_names_in_!"
 
-    # 3. Load Projections & Verify Exact Game Set Alignment
     tot_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'))
     sp_proj = pd.read_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'))
 
@@ -2280,23 +2337,19 @@ def run_validation_gate():
     assert set(tot_proj['game_id']) == set(sp_proj['game_id']), "CRITICAL: Game ID mismatch between totals and spreads!"
 
     if len(sp_proj) > 0:
-        # 4. Zero NaNs in Inference Predictions
         assert tot_proj['projected_fair_total'].notna().all(), "NaN found in Fair Totals!"
         assert sp_proj['proj_margin'].notna().all(), "NaN found in Projected Margins!"
         assert sp_proj['proj_home_score'].notna().all() and sp_proj['proj_away_score'].notna().all(), "NaN in Team Scores!"
 
-        # 5. Exact Mathematical Score Decomposition
         score_sum = sp_proj['proj_home_score'] + sp_proj['proj_away_score']
         score_diff = sp_proj['proj_home_score'] - sp_proj['proj_away_score']
         assert np.allclose(score_sum, sp_proj['projected_fair_total'], atol=0.01), "CRITICAL: Score sum != Fair Total!"
         assert np.allclose(score_diff, sp_proj['proj_margin'], atol=0.01), "CRITICAL: Score diff != Proj Margin!"
 
-        # 6. Monotonic Win Probability Sign Contract
         pos_margin = sp_proj[sp_proj['proj_margin'] > 0.05]['home_win_prob'] >= 0.50
         neg_margin = sp_proj[sp_proj['proj_margin'] < -0.05]['away_win_prob'] >= 0.50
         assert pos_margin.all() and neg_margin.all(), "CRITICAL: Inverted Winner probability detected!"
 
-        # 7. Monotonic Totals Probability Sign Contract
         valid_tot = tot_proj[tot_proj['total_line'].notnull()]
         if len(valid_tot) > 0:
             over_pos = valid_tot[valid_tot['market_diff'] > 0.05]['prob_over_market'] >= 0.50
