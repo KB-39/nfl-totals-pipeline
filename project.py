@@ -6,6 +6,7 @@ from scipy.stats import norm
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
+from espn_lines import fetch_espn_lines
 
 def compute_live_missing_snaps(core_df, unavail_set):
     miss_off, miss_def, labels = {}, {}, {}
@@ -27,7 +28,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.3 Grounded Orthogonal Totals...")
+    print("Generating v4.3 Grounded Orthogonal Totals with ESPN Live Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -66,6 +67,13 @@ def generate_projections():
         print("No unplayed games remaining. Saving empty projections CSV.")
         pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
         return
+
+    # Ingest ESPN live lines
+    espn_odds = fetch_espn_lines()
+    if len(espn_odds) > 0 and 'espn_total' in espn_odds.columns:
+        upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_total']], on=['home_team', 'away_team'], how='left')
+        upcoming_games['total_line'] = upcoming_games['espn_total'].fillna(upcoming_games['total_line'])
+        upcoming_games = upcoming_games.drop(columns=['espn_total'])
 
     w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
@@ -155,7 +163,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.3 Grounded Totals saved to {out_path}")
+    print(f"Success! v4.3 Grounded Totals with ESPN odds saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
