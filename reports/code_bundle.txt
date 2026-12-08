@@ -354,6 +354,107 @@ if __name__ == "__main__":
     build_dataset()
 
 
+==================== FILE: espn_lines.py ====================
+import urllib.request
+import json
+import os
+import pandas as pd
+import config
+
+TEAM_MAP = {
+    'WSH': 'WAS', 'LAR': 'LA', 'JAC': 'JAX', 'OAK': 'LV', 'SD': 'LAC'
+}
+
+def fetch_espn_lines():
+    """
+    Fetches real-time market spreads and totals from ESPN's public scoreboard API.
+    Returns DataFrame: ['home_team', 'away_team', 'espn_spread', 'espn_total', 'espn_details']
+    """
+    cache_path = os.path.join(config.DATA_DIR, 'live_espn_lines.json')
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, 'r') as f:
+                cached = json.load(f)
+            if len(cached) > 0:
+                return pd.DataFrame(cached)
+        except Exception:
+            pass
+
+    url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+    req = urllib.request.Request(url, headers={"User-Agent": "NFL-Quant-Pipeline/4.3"})
+    records = []
+    
+    try:
+        print("Pulling live market lines from ESPN Scoreboard API...")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            
+        for event in data.get('events', []):
+            comps = event.get('competitions', [])
+            if not comps:
+                continue
+            comp = comps[0]
+            home_team, away_team = None, None
+            for c in comp.get('competitors', []):
+                raw_abbr = c.get('team', {}).get('abbreviation', '')
+                clean_abbr = TEAM_MAP.get(raw_abbr, raw_abbr)
+                if c.get('homeAway') == 'home':
+                    home_team = clean_abbr
+                else:
+                    away_team = clean_abbr
+                    
+            odds_list = comp.get('odds', [])
+            if not odds_list or not home_team or not away_team:
+                continue
+            
+            odd = odds_list[0]
+            over_under = odd.get('overUnder')
+            spread = odd.get('spread')
+            details = str(odd.get('details', '')).strip()
+            
+            espn_spread_line = None
+            if spread is not None:
+                spread_val = abs(float(spread))
+                home_fav = odd.get('homeTeamOdds', {}).get('favorite', False)
+                away_fav = odd.get('awayTeamOdds', {}).get('favorite', False)
+                
+                # In nflfastR convention: Positive = Home Favored, Negative = Away Favored
+                if home_fav:
+                    espn_spread_line = spread_val
+                elif away_fav:
+                    espn_spread_line = -spread_val
+                elif details.upper() == 'EVEN' or spread_val == 0:
+                    espn_spread_line = 0.0
+                else:
+                    if details.startswith(home_team):
+                        espn_spread_line = spread_val
+                    elif details.startswith(away_team):
+                        espn_spread_line = -spread_val
+                    else:
+                        espn_spread_line = -float(spread)
+                        
+            records.append({
+                'home_team': home_team,
+                'away_team': away_team,
+                'espn_spread': espn_spread_line,
+                'espn_total': float(over_under) if over_under is not None else None,
+                'espn_details': details
+            })
+            print(f" -> ESPN Line ({away_team} @ {home_team}): Spread={espn_spread_line}, Total={over_under}")
+            
+    except Exception as e:
+        print(f"Warning: Could not fetch ESPN live lines ({e}).")
+
+    if records:
+        try:
+            with open(cache_path, 'w') as f:
+                json.dump(records, f)
+        except Exception:
+            pass
+
+    return pd.DataFrame(records)
+
+
 ==================== FILE: features.py ====================
 import pandas as pd
 import numpy as np
@@ -1420,6 +1521,7 @@ from scipy.stats import norm
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
+from espn_lines import fetch_espn_lines
 
 def compute_live_missing_snaps(core_df, unavail_set):
     miss_off, miss_def, labels = {}, {}, {}
@@ -1441,7 +1543,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.3 Grounded Orthogonal Totals...")
+    print("Generating v4.3 Grounded Orthogonal Totals with ESPN Live Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1480,6 +1582,13 @@ def generate_projections():
         print("No unplayed games remaining. Saving empty projections CSV.")
         pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
         return
+
+    # Ingest ESPN live lines
+    espn_odds = fetch_espn_lines()
+    if len(espn_odds) > 0 and 'espn_total' in espn_odds.columns:
+        upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_total']], on=['home_team', 'away_team'], how='left')
+        upcoming_games['total_line'] = upcoming_games['espn_total'].fillna(upcoming_games['total_line'])
+        upcoming_games = upcoming_games.drop(columns=['espn_total'])
 
     w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
@@ -1569,7 +1678,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.3 Grounded Totals saved to {out_path}")
+    print(f"Success! v4.3 Grounded Totals with ESPN odds saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
@@ -1645,7 +1754,7 @@ if __name__ == "__main__":
 | Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF (1079 games)** | `+0.0302` | `0.3219` | **557–522** (51.6%) | **268–247** (52.0%) |
-| **2026 Holdout (193 games)** | `-0.0425` | `0.5573` | **98–95** (50.8%) | **42–38** (52.5%) |
+| **2026 Holdout (193 games)** | `-0.0430` | `0.5522` | **98–95** (50.8%) | **42–38** (52.5%) |
 
 - **Calibrator Logit Slope:** `+0.0079` (✅ Positive Signal)
 
@@ -1657,7 +1766,7 @@ if __name__ == "__main__":
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | 10.87 pts |
-| **v4.2 Learned Ensemble** (`alpha=500.0`, `1.00` / `0.00`) | **63.5%** | 0.2231 | **9.92 pts** |
+| **v4.2 Learned Ensemble** (`alpha=500.0`, `1.00` / `0.00`) | **64.1%** | 0.2231 | **9.92 pts** |
 | **Market Closing Spread (Reference)** | 67.7% | 0.2116 | 9.35 pts |
 
 ## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
@@ -1666,7 +1775,7 @@ if __name__ == "__main__":
 | Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF (1058 games)** | `+0.0287` | `0.3505` | **550–508** (52.0%) | **328–298** (52.4%) |
-| **2026 Holdout (186 games)** | `+0.0452` | `0.5404` | **94–92** (50.5%) | **53–61** (46.5%) |
+| **2026 Holdout (186 games)** | `+0.0467` | `0.5264` | **94–92** (50.5%) | **53–61** (46.5%) |
 
 - **ATS Calibrator Logit Slope:** `+0.0331` (✅ Positive Signal)
 
@@ -1687,11 +1796,10 @@ from datetime import datetime, timezone, timedelta
 import config
 from live_rosters import get_live_starters
 
-BREAKEVEN_PROB = 0.5238
+BREAKEVEN_PROB = 0.5238  # Standard -110 market line break-even probability
 
 def clean_str(val):
-    if pd.isna(val):
-        return ""
+    if pd.isna(val): return ""
     s = str(val).strip()
     return "" if s.lower() == "nan" else s
 
@@ -1752,7 +1860,7 @@ def wrap_collapsible_sections(scoring_md):
     return "\n".join(out)
 
 def generate_master_signals():
-    print("Generating Clean v4.1 Master Dashboard (Fixed NaN Injuries & Edge Labels)...")
+    print("Generating Model vs. Book Line Master Dashboard...")
     for legacy in ['high_confidence_signals.md', 'spread_signals.md', 'backtest_audit.md']:
         lp = os.path.join(config.REPORTS_DIR, legacy)
         if os.path.exists(lp): os.remove(lp)
@@ -1818,6 +1926,7 @@ def generate_master_signals():
     timestamp_str = cst_now.strftime("%a, %b %d, %Y • %I:%M %p CST")
     today_weekday = cst_now.strftime("%A").lower()
 
+    model_vs_book_rows = []
     primetime_spotlight = []
     spread_picks, total_picks, high_conviction_winners, dog_flips, blowout_risks, injury_alerts, sharp_alerts, qb_alerts, table_rows = [], [], [], [], [], [], [], [], []
 
@@ -1840,7 +1949,6 @@ def generate_master_signals():
             home_flag = " ⚠️"
             qb_alerts.append(f"- **{home}:** Live consensus has `{live_starters.get(home)}`, schedule lists `{row.get('home_qb_name')}`")
 
-        # Properly handle NaN empty strings so healthy teams NEVER get 🏥 or : nan
         away_miss = clean_str(row.get('away_missing_display'))
         home_miss = clean_str(row.get('home_missing_display'))
         if away_miss: injury_alerts.append(f"- 🏥 **{away}** *(at {home})*: `{away_miss}`")
@@ -1852,7 +1960,7 @@ def generate_master_signals():
         time_tag = f"`{kickoff_str}` " if kickoff_str else ""
         score = f"{away} {row['proj_away_score']:.1f} - {row['proj_home_score']:.1f} {home}"
 
-        # 1. WINNER CLASSIFICATION (Only display positive Win Edge >= 1%)
+        # 1. WINNER CLASSIFICATION
         proj_win, win_prob, mkt_margin = row['projected_winner'], row['win_probability'], row.get('spread_line')
         win_edge = row.get('win_edge')
         edge_w_str = f" • {win_edge * 100:+.1f}% Edge" if (pd.notnull(win_edge) and win_edge >= 0.01) else ""
@@ -1868,7 +1976,7 @@ def generate_master_signals():
         else:
             winner = f"👉 **{proj_win}** ({win_prob * 100:.0f}%)"
 
-        # 2. SPREAD DECISION
+        # 2. SPREAD DECISION & MODEL VS BOOK LINE
         spread_call, is_blowout_risk, is_sharp_move = "⚪ PASS", False, False
         open_s = open_spreads.get(gid)
         if pd.notnull(mkt_margin) and pd.notnull(row.get('spread_diff')):
@@ -1878,6 +1986,10 @@ def generate_master_signals():
             pick_team = home if diff >= 0 else away
             pick_str = format_spread_team(pick_team, home, mkt_margin)
             mkt_home = format_spread_team(home, home, mkt_margin)
+
+            # Model Fair Line from pick team's perspective
+            proj_m = row['proj_margin']
+            model_fair_line = format_spread_team(pick_team, home, proj_m)
 
             sp_move = ""
             if pd.notnull(open_s) and abs(mkt_margin - open_s) >= 0.5:
@@ -1900,16 +2012,29 @@ def generate_master_signals():
                     blowout_risks.append(f"- ⚠️ **{pick_str}** (+{abs_diff:.1f} pts • {cov_edge_pct:+.1f}% Edge){sp_move} • *{away} @ {home}* ({time_tag.strip()}) — *Backup/rookie {dog_qb} has high blowout tail-risk.*")
 
             if not is_blowout_risk:
-                if abs_diff >= 2.0:
+                if abs_diff >= 2.0 and cov_prob > BREAKEVEN_PROB:
                     icon = "💎" if abs_diff >= 5.0 else ("🔥" if abs_diff >= 3.5 else "👉")
                     spread_call = f"{icon} **{pick_str}** ({cov_prob * 100:.1f}% • {cov_edge_pct:+.1f}% Edge){sp_move}"
                     spread_picks.append((abs_diff, f"- {icon} **{pick_str}** (+{abs_diff:.1f} pts • {cov_prob * 100:.1f}% Cov • **{cov_edge_pct:+.1f}% Edge**){sp_move} • *{away} @ {home}* ({time_tag.strip()})"))
+                    
+                    # Model vs Book Line Card
+                    model_vs_book_rows.append({
+                        'time': kickoff_str,
+                        'matchup': f"{away} @ {home}",
+                        'type': f"SPREAD {icon}",
+                        'pick': f"**{pick_str}**",
+                        'book': pick_str,
+                        'model': model_fair_line,
+                        'edge': f"**+{abs_diff:.1f} pts**",
+                        'prob': f"{cov_prob * 100:.1f}% ({cov_edge_pct:+.1f}%)",
+                        'sort_val': abs_diff
+                    })
                 else:
                     spread_call = f"⚪ PASS ({mkt_home})"
         else:
             spread_call = "No Line"
 
-        # 3. TOTAL DECISION
+        # 3. TOTAL DECISION & MODEL VS BOOK LINE
         total_call = "⚪ PASS"
         open_t = open_totals.get(gid)
         if pd.notnull(row.get('total_line')) and pd.notnull(row.get('prob_over_market')):
@@ -1931,6 +2056,20 @@ def generate_master_signals():
                 icon = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
                 total_call = f"{icon} **{total_dir} {t_line:.1f}** ({prob * 100:.1f}% • {tot_edge_pct:+.1f}% Edge){tot_move}"
                 total_picks.append((prob, f"- {icon} **{away} @ {home} {total_dir} {t_line:.1f}** ({prob * 100:.1f}% • **{tot_edge_pct:+.1f}% Edge** • Proj: {fair_tot:.1f}) {env_badge}{tot_move} • {time_tag.strip()}"))
+                
+                # Model vs Book Line Card
+                tot_diff_pts = abs(fair_tot - t_line)
+                model_vs_book_rows.append({
+                    'time': kickoff_str,
+                    'matchup': f"{away} @ {home}",
+                    'type': f"TOTAL {icon}",
+                    'pick': f"**{total_dir} {t_line:.1f}**",
+                    'book': f"{t_line:.1f}",
+                    'model': f"{fair_tot:.1f}",
+                    'edge': f"**+{tot_diff_pts:.1f} pts**",
+                    'prob': f"{prob * 100:.1f}% ({tot_edge_pct:+.1f}%)",
+                    'sort_val': tot_diff_pts
+                })
             else:
                 total_call = f"⚪ PASS ({t_line:.1f} • Proj: {fair_tot:.1f}){tot_move}"
         else:
@@ -1948,10 +2087,23 @@ def generate_master_signals():
     total_picks.sort(key=lambda x: x[0], reverse=True)
     high_conviction_winners.sort(key=lambda x: x[0], reverse=True)
     dog_flips.sort(key=lambda x: x[0], reverse=True)
+    model_vs_book_rows.sort(key=lambda x: x['sort_val'], reverse=True)
 
-    dashboard = f"# 🏈 NFL Master Dashboard (v4.1) — Week {current_week}\n\n"
-    dashboard += f"**Updated:** `{timestamp_str}` • **Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
-    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🏥` Core Starter Out • *Edge % vs `-110` (52.4%)*\n\n"
+    dashboard = f"# 🏈 NFL Master Dashboard (v4.3 + Live ESPN Odds) — Week {current_week}\n\n"
+    dashboard += f"**Updated:** `{timestamp_str}` • **ESPN Live Lines:** `{spreads_loaded}/{total_games} Spreads` / `{totals_loaded}/{total_games} Totals`\n"
+    dashboard += "> `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🏥` Starter Out\n\n"
+
+    # CLEAN MODEL VS BOOK LINE DASHBOARD (NO KELLY UNITS)
+    dashboard += "## 🎯 Model vs. Book Line Discrepancies (Live Actionable Edges)\n"
+    dashboard += "*Comparing Model Projections directly against Live ESPN Odds. Edges ranked by size of mathematical point discrepancy.*\n\n"
+    if model_vs_book_rows:
+        dashboard += "| Kickoff | Matchup | Market | Pick | Book Line | Model Fair Line | Edge (Pts) | Cover Prob (Edge %) |\n"
+        dashboard += "|:-------:|:-------:|:------:|:----:|:---------:|:---------------:|:----------:|:-------------------:|\n"
+        for b in model_vs_book_rows:
+            dashboard += f"| `{b['time']}` | **{b['matchup']}** | {b['type']} | {b['pick']} | `{b['book']}` | `{b['model']}` | {b['edge']} | {b['prob']} |\n"
+        dashboard += "\n"
+    else:
+        dashboard += "*No major point discrepancies detected this week. Lines are priced efficiently.*\n\n"
 
     if sharp_alerts:
         dashboard += "### 🚨 Sharp Market Move Alerts\n" + "\n".join(sharp_alerts) + "\n\n"
@@ -2001,13 +2153,14 @@ def generate_master_signals():
         readme_content += f"- **Top 5:** {top5}\n- **Bottom 5:** {bot5}\n\n---\n\n"
 
     readme_content += (
-        "### ⚙️ v4.1 Full-Metrics Architecture\n"
-        "- **Signals & Physics:** Pass/Rush Splits • Non-QB Starter Injuries (`snap_counts` + ESPN/Sleeper) • Turnover-Capped EPA • Situation-Neutral Tempo & PROE • Special Teams EPA • Live Open-Meteo Weather • `Wind × Pass Rate`.\n"
+        "### ⚙️ v4.3 Quantitative Market Comparison Architecture\n"
+        "- **Live Odds & Ingest:** ESPN Live Public Scoreboard API (`site.api.espn.com`) + Sleeper Live Inactive Sync.\n"
+        "- **Signals & Physics:** Model vs. Book Line Discrepancies • Pass/Rush Splits • Non-QB Starter Injuries • Situation-Neutral Tempo & PROE • Open-Meteo Weather.\n"
         "- **Automation:** Daily `4:00 AM CST` • Thu/Mon `5:30 PM CST` • Sun `10:30 AM CST`.\n"
     )
     with open("README.md", 'w') as f:
         f.write(readme_content)
-    print("Clean v4.1 Master README.md updated successfully!")
+    print("Model vs. Book Line README.md updated successfully!")
 
 if __name__ == "__main__":
     generate_master_signals()
@@ -2194,9 +2347,10 @@ import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
+from espn_lines import fetch_espn_lines
 
 def generate_spread_projections():
-    print("Generating v4.3 Opening-Value Orthogonal Spreads & Scores...")
+    print("Generating v4.3 Grounded Spreads & Scores with ESPN Live Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -2205,13 +2359,13 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
-    sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
+    sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path):
+    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -2242,6 +2396,13 @@ def generate_spread_projections():
         print("No unplayed games remaining. Saving empty spread projections CSV.")
         pd.DataFrame(columns=empty_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'), index=False)
         return
+
+    # Ingest ESPN live spreads
+    espn_odds = fetch_espn_lines()
+    if len(espn_odds) > 0 and 'espn_spread' in espn_odds.columns:
+        upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_spread']], on=['home_team', 'away_team'], how='left')
+        upcoming_games['spread_line'] = upcoming_games['espn_spread'].fillna(upcoming_games['spread_line'])
+        upcoming_games = upcoming_games.drop(columns=['espn_spread'])
 
     w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
@@ -2321,7 +2482,7 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
-    # Unbiased Orthogonal ATS Signal + Grounded 2*margin_std Cover Curve
+    # Unbiased Orthogonal Residual
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         valid_sp = proj_data['spread_line'].notnull()
@@ -2332,8 +2493,8 @@ def generate_spread_projections():
             sl_vals = proj_data.loc[valid_sp, 'spread_line'].values
             pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
             ortho_sp = pm_vals - sp_mkt_reg.predict(sl_vals.reshape(-1, 1))
-            slope_c1 = float(sp_mkt_reg.coef_[0])
-            equiv_diff = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            slope_c1 = max(float(sp_mkt_reg.coef_[0]), 0.60)
+            equiv_diff = ortho_sp / slope_c1
             proj_data.loc[valid_sp, 'spread_diff'] = equiv_diff
 
             proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(equiv_diff) / (2.0 * margin_std))
@@ -2350,7 +2511,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.3 Orthogonal spreads saved to {out_csv}")
+    print(f"Success! v4.3 Grounded spreads with ESPN odds saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
