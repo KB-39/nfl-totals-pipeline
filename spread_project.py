@@ -9,7 +9,7 @@ from weather_api import fetch_live_weather
 from project import compute_live_missing_snaps
 
 def generate_spread_projections():
-    print("Generating v4.2 Orthogonal Direct Margin Spreads & Scores...")
+    print("Generating v4.3 Opening-Value Orthogonal Spreads & Scores...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -18,14 +18,13 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
-    sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
     sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path) or not os.path.exists(sp_cal_path):
+    if not os.path.exists(margin_path) or not os.path.exists(sp_reg_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -35,7 +34,6 @@ def generate_spread_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(margin_path, 'rb') as f: margin_model = pickle.load(f)
     with open(win_cal_path, 'rb') as f: win_cal = pickle.load(f)
-    with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
     with open(sp_reg_path, 'rb') as f: sp_mkt_reg = pickle.load(f)
     with open(mstd_path, 'rb') as f: margin_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
@@ -136,7 +134,7 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
-    # Unbiased Orthogonal ATS Signal: e_sp = proj_margin - E[proj_margin | spread_line]
+    # Unbiased Orthogonal ATS Signal + Grounded 2*margin_std Cover Curve
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         valid_sp = proj_data['spread_line'].notnull()
@@ -148,16 +146,10 @@ def generate_spread_projections():
             pm_vals = proj_data.loc[valid_sp, 'proj_margin'].values
             ortho_sp = pm_vals - sp_mkt_reg.predict(sl_vals.reshape(-1, 1))
             slope_c1 = float(sp_mkt_reg.coef_[0])
-            proj_data.loc[valid_sp, 'spread_diff'] = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            equiv_diff = (ortho_sp / slope_c1) if slope_c1 > 0.05 else ortho_sp
+            proj_data.loc[valid_sp, 'spread_diff'] = equiv_diff
 
-            sp_coef = float(spread_cal.coef_[0][0])
-            if sp_coef > 0:
-                p_home_cov = spread_cal.predict_proba(ortho_sp.reshape(-1, 1))[:, 1]
-                proj_data.loc[valid_sp, 'spread_cover_prob'] = np.where(ortho_sp >= 0, p_home_cov, 1.0 - p_home_cov)
-            else:
-                print(" -> Note: Spread OOF slope <= 0; suppressing artificial ATS probabilities (p=0.50).")
-                proj_data.loc[valid_sp, 'spread_cover_prob'] = 0.50
-
+            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(equiv_diff) / (2.0 * margin_std))
             blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
             mkt_home_win = norm.cdf(sl_vals / margin_std)
             blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
@@ -171,7 +163,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.2 Orthogonal spreads saved to {out_csv}")
+    print(f"Success! v4.3 Orthogonal spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
