@@ -1,6 +1,6 @@
 # 🏈 NFL Master Dashboard (v4.1) — Week 14
 
-**Updated:** `Tue, Dec 08, 2026 • 02:32 AM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
+**Updated:** `Tue, Dec 08, 2026 • 03:49 AM CST` • **Lines:** `15/15 Spreads` / `15/15 Totals`
 > `💎` Extreme • `🔥` Strong • `👑` Solid Fav • `🐶` Dog Flip • `👉` Edge • `🚨` Sharp Move • `🏥` Core Starter Out • *Edge % vs `-110` (52.4%)*
 
 ### 🚨 Sharp Market Move Alerts
