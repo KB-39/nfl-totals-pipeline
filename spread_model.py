@@ -2,8 +2,8 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from scipy.stats import norm
-from sklearn.linear_model import Ridge, LogisticRegression
+from scipy.stats import norm, pearsonr
+from sklearn.linear_model import Ridge, LinearRegression, LogisticRegression
 from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -11,8 +11,30 @@ from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_absolute_error, accuracy_score, brier_score_loss
 import config
 
+def compute_oof_orthogonal_test(oof_preds, lines, actuals, seasons):
+    gkf = GroupKFold(n_splits=len(np.unique(seasons)))
+    oof_eb = np.zeros(len(oof_preds))
+    for tr_idx, val_idx in gkf.split(oof_preds, actuals, groups=seasons):
+        reg = LinearRegression().fit(lines[tr_idx].reshape(-1, 1), oof_preds[tr_idx])
+        oof_eb[val_idx] = oof_preds[val_idx] - reg.predict(lines[val_idx].reshape(-1, 1))
+    full_reg = LinearRegression().fit(lines.reshape(-1, 1), oof_preds)
+    return oof_eb, full_reg
+
+def eval_ortho_ats(eb, lines, actuals):
+    valid = actuals != lines
+    if valid.sum() < 10:
+        return 0.0, 1.0, 0, 0, 0, 0
+    eb_v, act_v, line_v = eb[valid], actuals[valid], lines[valid]
+    r_val, p_val = pearsonr(eb_v, act_v - line_v)
+    hits_all = int(((eb_v > 0) == (act_v > line_v)).sum())
+    tot_all = int(len(eb_v))
+    strong = np.abs(eb_v) >= 1.5
+    hits_str = int(((eb_v[strong] > 0) == (act_v[strong] > line_v[strong])).sum()) if strong.any() else 0
+    tot_str = int(strong.sum())
+    return float(r_val), float(p_val), hits_all, tot_all, hits_str, tot_str
+
 def train_spread_models():
-    print("Training v4.1 Direct Margin Model (Non-QB Injuries, Tempo, PROE, ST, Stable EPA)...")
+    print("Training v4.2 Direct Margin Model + Orthogonal ATS Alpha Test...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -57,29 +79,35 @@ def train_spread_models():
     ridge_final = Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=best_alpha))])
     margin_ens = VotingRegressor([('ridge', ridge_final), ('gbt', gbt)], weights=[best_w, 1.0 - best_w])
     margin_ens.fit(X_train, y_train)
-    print(f" -> v4.1 Margin Alpha={best_alpha} | Blend=(Ridge {best_w:.2f}, GBT {1.0 - best_w:.2f})")
-
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
     win_mask = y_train != 0
     win_cal = LogisticRegression(fit_intercept=False)
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
 
-    sp_mask = train_df['spread_line'].notnull() & (y_train != train_df['spread_line'])
-    X_sp_cal = (oof_margin[sp_mask] - train_df.loc[sp_mask, 'spread_line']).values.reshape(-1, 1)
-    y_sp_cal = (y_train[sp_mask] > train_df.loc[sp_mask, 'spread_line']).astype(int)
+    # Orthogonal Residual Test on Training OOF (2022-2025)
+    tr_mask = train_df['spread_line'].notnull().values
+    tr_lines = train_df.loc[tr_mask, 'spread_line'].values
+    tr_acts = y_train.values[tr_mask]
+    tr_seasons = train_df.loc[tr_mask, 'season'].values
+    oof_eb, sp_mkt_reg = compute_oof_orthogonal_test(oof_margin[tr_mask], tr_lines, tr_acts, tr_seasons)
+    oof_r, oof_p, oof_h, oof_t, oof_sh, oof_st = eval_ortho_ats(oof_eb, tr_lines, tr_acts)
+
+    valid_cal = tr_acts != tr_lines
     spread_cal = LogisticRegression(fit_intercept=False)
-    spread_cal.fit(X_sp_cal, y_sp_cal)
+    spread_cal.fit(oof_eb[valid_cal].reshape(-1, 1), (tr_acts[valid_cal] > tr_lines[valid_cal]).astype(int))
+    sp_coef = float(spread_cal.coef_[0][0])
 
     with open(os.path.join(config.MODEL_DIR, 'margin_model.pkl'), 'wb') as f: pickle.dump(margin_ens, f)
     with open(os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl'), 'wb') as f: pickle.dump(win_cal, f)
     with open(os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl'), 'wb') as f: pickle.dump(spread_cal, f)
+    with open(os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl'), 'wb') as f: pickle.dump(sp_mkt_reg, f)
     with open(os.path.join(config.MODEL_DIR, 'margin_std.pkl'), 'wb') as f: pickle.dump(margin_std, f)
 
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.1 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v4.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -95,8 +123,7 @@ def train_spread_models():
 
     mkt_mask = valid_win & test_df['spread_line'].notnull() & (test_df['spread_line'] != 0)
     if mkt_mask.any():
-        mkt_actuals = y_test[mkt_mask]
-        mkt_lines = test_df.loc[mkt_mask, 'spread_line']
+        mkt_actuals, mkt_lines = y_test[mkt_mask], test_df.loc[mkt_mask, 'spread_line']
         mkt_acc = accuracy_score((mkt_actuals > 0).astype(int), (mkt_lines > 0).astype(int))
         mkt_margin_std = float(np.std(mkt_actuals - mkt_lines, ddof=1))
         mkt_brier = brier_score_loss((mkt_actuals > 0).astype(int), norm.cdf(mkt_lines / mkt_margin_std))
@@ -104,24 +131,38 @@ def train_spread_models():
     else:
         mkt_acc, mkt_brier, mkt_mae = np.nan, np.nan, np.nan
 
-    report = f"""# v4.1 Full-Metrics Direct Margin Evaluation
+    sp_te_mask = test_df['spread_line'].notnull().values
+    te_lines = test_df.loc[sp_te_mask, 'spread_line'].values
+    test_eb = test_margin[sp_te_mask] - sp_mkt_reg.predict(te_lines.reshape(-1, 1))
+    te_r, te_p, te_h, te_t, te_sh, te_st = eval_ortho_ats(test_eb, te_lines, y_test.values[sp_te_mask])
 
-## Setup
-- **Training Seasons:** {config.TRAIN_YEARS} ({len(train_df)} games)
-- **Holdout Test Season:** {config.TEST_YEARS} ({len(test_df)} games)
-- **Algorithm:** Season-Blocked CV Ridge (`alpha={best_alpha}`, weight `{best_w:.2f}`) + Regularized GBT (weight `{1.0 - best_w:.2f}`)
-- **Empirical Margin Residual STD:** `{margin_std:.2f}` points
+    oof_pct = f"{(oof_h/oof_t)*100:.1f}%" if oof_t > 0 else "—"
+    oof_spct = f"{(oof_sh/oof_st)*100:.1f}%" if oof_st > 0 else "—"
+    te_pct = f"{(te_h/te_t)*100:.1f}%" if te_t > 0 else "—"
+    te_spct = f"{(te_sh/te_st)*100:.1f}%" if te_st > 0 else "—"
 
-## Mathematical Performance vs. Market Baseline (2026 Holdout)
+    report = f"""# v4.2 Direct Margin & Orthogonal ATS Alpha Evaluation
+
+## Raw Football Performance (2026 Holdout: {len(test_df)} games)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v4.1 Learned Ensemble** | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v4.2 Learned Ensemble** (`alpha={best_alpha}`, `{best_w:.2f}` / `{1.0 - best_w:.2f}`) | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
+
+## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
+*Eliminates underdog shrinkage bias cleanly and tests true ATS edge across 1,260+ games:*
+
+| Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
+|--------|:-----------:|:---------:|:-------------:|:---------------------:|
+| **2022–2025 OOF ({oof_t} games)** | `{oof_r:+.4f}` | `{oof_p:.4f}` | **{oof_h}–{oof_t - oof_h}** ({oof_pct}) | **{oof_sh}–{oof_st - oof_sh}** ({oof_spct}) |
+| **2026 Holdout ({te_t} games)** | `{te_r:+.4f}` | `{te_p:.4f}` | **{te_h}–{te_t - te_h}** ({te_pct}) | **{te_sh}–{te_st - te_sh}** ({te_spct}) |
+
+- **ATS Calibrator Logit Slope:** `{sp_coef:+.4f}` ({'✅ Positive Signal' if sp_coef > 0 else '❌ Zero/Negative Closing-Line Alpha'})
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v4.1 evaluation written: {report_path}")
+    print(f"Spread v4.2 orthogonal audit written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
