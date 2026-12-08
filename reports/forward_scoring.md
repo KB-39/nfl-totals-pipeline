@@ -2,17 +2,17 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 9.17)* | **31–13** | 70.5% |
+| **All Outright Winners** *(Margin MAE: 9.54)* | **32–13** | 71.1% |
 | 💎 **Heavy Favs (70%+ Win Prob)** | **12–6** | 66.7% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **7–2** | 77.8% |
-| 👉 **Mild Favs (50%–61% Win Prob)** | **8–2** | 80.0% |
+| 👉 **Mild Favs (50%–61% Win Prob)** | **9–2** | 81.8% |
 | 🐶 **Underdog Outright Flips** | **4–3** | 57.1% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **10–15** | 40.0% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **6–4** | 60.0% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **10–16** | 38.5% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **6–5** | 54.5% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **3–4** | 42.9% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **1–7** | 12.5% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.82)* | **16–17** | 48.5% |
-| 💎 **Extreme Totals ($\ge 60\%$)** | **4–7** | 36.4% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.58)* | **17–17** | 50.0% |
+| 💎 **Extreme Totals ($\ge 60\%$)** | **5–7** | 41.7% |
 | 🔥 **Strong Totals (56%–59%)** | **7–4** | 63.6% |
 | 👉 **Moderate Totals (53%–55%)** | **5–6** | 45.5% |
 
@@ -20,7 +20,7 @@
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
-| Week 13 | 13 | **9–4** (69%) | 3–3 | 5–7 |
+| Week 13 | 14 | **10–4** (71%) | 3–4 | 6–7 |
 | Week 12 | 16 | **11–5** (69%) | 3–7 | 4–6 |
 | Week 11 | 13 | **10–3** (77%) | 3–4 | 6–3 |
 | Week 10 | 2 | **1–1** (50%) | 1–1 | 1–1 |
@@ -32,6 +32,7 @@
 | Wk 13 | BUF @ NE | BUF 24.5-16.9 NE | **BUF 24-26 NE** | ❌ BUF | ⚪ PASS | ❌ 🔥U 44.5 |
 | Wk 13 | CAR @ MIN | CAR 22.4-25.2 MIN | **CAR 17-30 MIN** | ✅ MIN | ❌ 🔥CAR +7.0 | ✅ 🔥O 44.5 |
 | Wk 13 | CIN @ CLE | CIN 24.7-16.3 CLE | **CIN 10-27 CLE** | ❌ CIN | ⚪ PASS | ❌ 👉O 39.5 |
+| Wk 13 | DAL @ SEA | DAL 22.3-22.4 SEA | **DAL 10-36 SEA** | ✅ SEA | ❌ 💎DAL +6.0 | ✅ 💎U 51.5 |
 | Wk 13 | DET @ ATL | DET 24.7-18.8 ATL | **DET 20-12 ATL** | ✅ DET | ⚪ PASS | ✅ 💎U 54.5 |
 | Wk 13 | GB @ NO | GB 23.3-19.9 NO | **GB 33-20 NO** | ✅ GB | ❌ 👉NO +6.0 | ❌ 👉U 44.5 |
 | Wk 13 | HOU @ PIT | HOU 18.4-24.5 PIT | **HOU 10-13 PIT** | ✅ 🐶PIT | ✅ 💎PIT +2.5 | ❌ 💎O 36.5 |
@@ -44,4 +45,3 @@
 | Wk 13 | WAS @ TEN | WAS 21.9-22.4 TEN | **WAS 20-27 TEN** | ✅ 🐶TEN | ✅ 🔥TEN +3.5 | ✅ 🔥O 41.5 |
 | Wk 12 | ATL @ MIN | ATL 20.1-22.1 MIN | **ATL 14-28 MIN** | ✅ MIN | ❌ 🔥ATL +7.0 | ⚪ PASS |
 | Wk 12 | BAL @ HOU | BAL 18.2-26.8 HOU | **BAL 23-26 HOU** | ✅ HOU | ❌ 👉HOU -6.5 | ❌ 🔥U 47.5 |
-| Wk 12 | CAR @ TB | CAR 17.7-22.9 TB | **CAR 38-20 TB** | ❌ TB | ⚪ PASS | ❌ 🔥U 43.5 |
