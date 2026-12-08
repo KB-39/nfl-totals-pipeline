@@ -1441,7 +1441,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.3 Opening-Value Orthogonal Totals...")
+    print("Generating v4.3 Grounded Orthogonal Totals...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -1543,7 +1543,7 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Unbiased Orthogonal Residual expressed in Market-Equivalent Points & Grounded 2*std Curve
+    # Unbiased Orthogonal Residual with Bounded Scale (prevents 3.3x inflation)
     if 'total_line' in proj_data.columns:
         valid_mask = proj_data['total_line'].notnull()
         proj_data['market_diff'] = np.nan
@@ -1553,8 +1553,8 @@ def generate_projections():
             tl_vals = proj_data.loc[valid_mask, 'total_line'].values
             ft_vals = proj_data.loc[valid_mask, 'projected_fair_total'].values
             ortho_eb = ft_vals - tot_mkt_reg.predict(tl_vals.reshape(-1, 1))
-            slope_c1 = float(tot_mkt_reg.coef_[0])
-            equiv_diff = (ortho_eb / slope_c1) if slope_c1 > 0.05 else ortho_eb
+            slope_c1 = max(float(tot_mkt_reg.coef_[0]), 0.70)
+            equiv_diff = ortho_eb / slope_c1
             proj_data.loc[valid_mask, 'market_diff'] = equiv_diff
 
             p_over = norm.cdf(equiv_diff / (2.0 * total_std))
@@ -1569,7 +1569,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.3 Orthogonal Totals saved to {out_path}")
+    print(f"Success! v4.3 Grounded Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
