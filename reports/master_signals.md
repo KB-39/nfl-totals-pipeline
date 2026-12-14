@@ -1,13 +1,13 @@
 # 🏈 NFL Master Dashboard (v4.3 + Live ESPN Odds) — Week 14
 
-**Updated:** `Mon, Dec 14, 2026 • 12:40 AM CST` • **ESPN Live Lines:** `1/1 Spreads` / `1/1 Totals`
+**Updated:** `Mon, Dec 14, 2026 • 04:37 PM CST` • **ESPN Live Lines:** `1/1 Spreads` / `1/1 Totals`
 
 ---
 
 ### 💎 Marquee Discrepancies of the Week (Top Priority Edges)
 | Market | Matchup | Pick | Book Line | Model Fair Line | Edge (Pts) | Cover Prob (Edge %) |
 |:------:|---------|:----:|:---------:|:---------------:|:----------:|:-------------------:|
-| TOTAL | **PIT @ JAX** | **OVER 38.5** | `38.5` | `45.9` | **+7.4 pts** | 57.5% (+5.1%) |
+| TOTAL | **PIT @ JAX** | **OVER 38.5** | `38.5` | `46.2` | **+7.7 pts** | 58.1% (+5.7%) |
 
 ---
 
@@ -21,7 +21,7 @@
 ### 🔢 Actionable Over / Under Totals (Ranked by Point Discrepancy)
 | Kickoff | Matchup | Pick | Book | Model Fair | Edge | Prob | Weather / Intel |
 |:-------:|---------|:----:|:----:|:----------:|:----:|:----:|:---------------:|
-| `Mon 7:15p` | **PIT @ JAX** | **OVER 38.5** | `38.5` | `45.9` | **+7.4 pts** | 57.5% | 🌤️67°  *(was 42.5 📉)* |
+| `Mon 7:15p` | **PIT @ JAX** | **OVER 38.5** | `38.5` | `46.2` | **+7.7 pts** | 58.1% | 🌤️67°  *(was 42.5 📉)* |
 
 ---
 
@@ -34,7 +34,7 @@
 
 | Kickoff & Weather | Matchup | Projected Score | Outright Winner | Spread Call | Total Call |
 |:------------------|:-------:|:---------------:|:---------------:|:-----------:|:----------:|
-| `Mon 7:15p` 🌤️67° 🚨 | PIT @ JAX | PIT 21.1 - 24.8 JAX | 👑 **JAX** (63%) | 👉 **PIT +6.5** | 🔥 **OVER 38.5** |
+| `Mon 7:15p` 🌤️67° 🚨 | PIT @ JAX | PIT 21.2 - 25.0 JAX | 👑 **JAX** (63%) | 👉 **PIT +6.5** | 🔥 **OVER 38.5** |
 
 ---
 
