@@ -1,11 +1,11 @@
 # v4.2 Totals Model & Orthogonal Alpha Evaluation
 
-## Raw Football Accuracy (2026 Holdout: 206 games)
+## Raw Football Accuracy (2026 Holdout: 207 games)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.4901 |
-| **v4.2 Learned Ensemble** (`alpha=1000.0`, Ridge `1.00` / GBT `0.00`) | **14.2521** |
-| **Market Closing Total (Reference)** | 13.4845 |
+| **Naive Baseline** | 14.6274 |
+| **v4.2 Learned Ensemble** (`alpha=1000.0`, Ridge `1.00` / GBT `0.00`) | **14.4036** |
+| **Market Closing Total (Reference)** | 13.5682 |
 
 ## 🔬 Orthogonal Market Alpha Test (`e_B = Proj - E[Proj | Market_Line]`)
 *Tests whether the model adds genuine predictive signal **on top of** NFL closing totals without shrinkage bias:*
@@ -13,6 +13,6 @@
 | Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF (1079 games)** | `+0.0302` | `0.3219` | **557–522** (51.6%) | **268–247** (52.0%) |
-| **2026 Holdout (206 games)** | `-0.0978` | `0.1620` | **101–105** (49.0%) | **44–45** (49.4%) |
+| **2026 Holdout (207 games)** | `-0.1131` | `0.1047` | **101–106** (48.8%) | **44–46** (48.9%) |
 
 - **Calibrator Logit Slope:** `+0.0079` (✅ Positive Signal)
