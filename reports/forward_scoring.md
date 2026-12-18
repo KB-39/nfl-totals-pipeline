@@ -2,30 +2,31 @@
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 9.60)* | **42–18** | 70.0% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **14–6** | 70.0% |
+| **All Outright Winners** *(Margin MAE: 9.45)* | **43–18** | 70.5% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **15–6** | 71.4% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **12–2** | 85.7% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **10–5** | 66.7% |
 | 🐶 **Underdog Outright Flips** | **6–5** | 54.5% |
-| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **14–18** | 43.8% |
-| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **9–5** | 64.3% |
+| **Disciplined Spread Edges ($\ge 2.0$ pts)** | **14–19** | 42.4% |
+| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **9–6** | 60.0% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **4–4** | 50.0% |
 | 👉 **Moderate Spreads (2.0–3.4 pts)** | **1–9** | 10.0% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 12.22)* | **19–26** | 42.2% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 12.04)* | **20–26** | 43.5% |
 | 💎 **Extreme Totals ($\ge 60\%$)** | **5–8** | 38.5% |
-| 🔥 **Strong Totals (56%–59%)** | **7–9** | 43.8% |
+| 🔥 **Strong Totals (56%–59%)** | **8–9** | 47.1% |
 | 👉 **Moderate Totals (53%–55%)** | **7–9** | 43.8% |
 
 
 ### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*
-- **Opening Spreads ($\ge 2.0$):** **4–2** (66.7%)
-- **Opening Totals ($\ge 53\%$):** **3–9** (25.0%)
-- **Closing Line Value (CLV):** `-0.25 pts` avg line move (3/18 beat closing line)
+- **Opening Spreads ($\ge 2.0$):** **4–3** (57.1%)
+- **Opening Totals ($\ge 53\%$):** **4–9** (30.8%)
+- **Closing Line Value (CLV):** `-0.23 pts` avg line move (4/20 beat closing line)
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |
 |:----:|:-----:|:----------------:|:-------------------:|:------------:|
+| Week 15 | 1 | **1–0** (100%) | 0–1 | 1–0 |
 | Week 14 | 15 | **10–5** (67%) | 4–2 | 2–9 |
 | Week 13 | 14 | **10–4** (71%) | 3–4 | 6–7 |
 | Week 12 | 16 | **11–5** (69%) | 3–7 | 4–6 |
@@ -36,6 +37,7 @@
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 15 | SF @ LAC | SF 30.7-20.5 LAC | **SF 31-21 LAC** | ✅ SF | ❌ 💎SF -10.5 | ✅ 🔥O 50.5 |
 | Wk 14 | ATL @ CLE | ATL 17.8-21.3 CLE | **ATL 13-27 CLE** | ✅ CLE | ⚪ PASS | ❌ 👉U 35.5 |
 | Wk 14 | BUF @ GB | BUF 21.6-21.7 GB | **BUF 40-37 GB** | ❌ 🐶GB | ⚪ PASS | ❌ 🔥U 49.5 |
 | Wk 14 | CHI @ MIA | CHI 23.0-15.4 MIA | **CHI 29-23 MIA** | ✅ CHI | ⚠️ PASS (Blowout Risk) | ❌ 💎U 40.5 |
@@ -51,4 +53,3 @@
 | Wk 14 | PIT @ JAX | PIT 21.2-25.0 JAX | **PIT 9-27 JAX** | ✅ JAX | ❌ 👉PIT +6.5 | ❌ 🔥O 38.5 |
 | Wk 14 | TB @ BAL | TB 19.4-21.0 BAL | **TB 33-32 BAL** | ❌ BAL | ⚪ PASS | ❌ 🔥U 43.5 |
 | Wk 14 | TEN @ DET | TEN 22.1-28.2 DET | **TEN 24-31 DET** | ✅ DET | ⚪ PASS | ⚪ PASS |
-| Wk 13 | BUF @ NE | BUF 24.5-16.9 NE | **BUF 24-26 NE** | ❌ BUF | ⚪ PASS | ❌ 🔥U 44.5 |
