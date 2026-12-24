@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 from sklearn.metrics import mean_absolute_error
 import config
 
+SPREAD_ACTION_MIN = 3.5
+
 def get_unstarted_game_ids(schedules_df):
     ny_now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     unstarted = set()
@@ -40,7 +42,6 @@ def update_opening_lines(open_lines_path, curr_open):
     old.reset_index().to_csv(open_lines_path, index=False)
 
 def lock_opening_picks(open_picks_path, unstarted_spreads, unstarted_totals):
-    """Permanently locks first-seen Tuesday Opening Projections + Lines once lines are posted."""
     if len(unstarted_spreads) == 0 or len(unstarted_totals) == 0:
         return
     merged = pd.merge(
@@ -123,14 +124,14 @@ def compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps):
         return "\n### 📈 Opening Line & CLV Tracker *(Locked from Week 14+)*\n*Tuesday opening picks are locked and awaiting Sunday/Monday final scores for CLV grading.*\n\n"
 
     merged['actual_margin'] = merged['home_score'] - merged['away_score']
-    sp_hits, sp_tot = score_spread_bucket(merged, 2.0, 999.0, fallback_snaps)
+    sp_hits, sp_tot = score_spread_bucket(merged, SPREAD_ACTION_MIN, 999.0, fallback_snaps)
     tot_hits, tot_tot = score_total_bucket(merged, 0.53)
 
     clv_vals = []
     for _, r in merged.iterrows():
-        if pd.notnull(r.get('spread_diff')) and abs(r['spread_diff']) >= 2.0 and not is_blowout_risk_row(r, fallback_snaps):
+        if pd.notnull(r.get('spread_diff')) and abs(r['spread_diff']) >= SPREAD_ACTION_MIN and not is_blowout_risk_row(r, fallback_snaps):
             if pd.notnull(r.get('close_spread')) and pd.notnull(r.get('spread_line')):
-                clv_vals.append((r['close_spread'] - r['spread_line']) if r['spread_diff'] >= 2.0 else (r['spread_line'] - r['close_spread']))
+                clv_vals.append((r['close_spread'] - r['spread_line']) if r['spread_diff'] >= SPREAD_ACTION_MIN else (r['spread_line'] - r['close_spread']))
         if pd.notnull(r.get('close_total')) and pd.notnull(r.get('total_line')):
             if r.get('prob_over_market', 0) >= 0.53:
                 clv_vals.append(r['close_total'] - r['total_line'])
@@ -141,13 +142,13 @@ def compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps):
     beat_clv = f"{sum(1 for v in clv_vals if v > 0)}/{len(clv_vals)}" if clv_vals else "—"
 
     txt = "\n### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*\n"
-    txt += f"- **Opening Spreads ($\ge 2.0$):** {fmt_rec(sp_hits, sp_tot)[0]} ({fmt_rec(sp_hits, sp_tot)[1]})\n"
-    txt += f"- **Opening Totals ($\ge 53\%$):** {fmt_rec(tot_hits, tot_tot)[0]} ({fmt_rec(tot_hits, tot_tot)[1]})\n"
+    txt += f"- **Opening Spreads ($\\ge {SPREAD_ACTION_MIN}$ pts):** {fmt_rec(sp_hits, sp_tot)[0]} ({fmt_rec(sp_hits, sp_tot)[1]})\n"
+    txt += f"- **Opening Totals ($\\ge 53\\%$):** {fmt_rec(tot_hits, tot_tot)[0]} ({fmt_rec(tot_hits, tot_tot)[1]})\n"
     txt += f"- **Closing Line Value (CLV):** `{avg_clv}` avg line move ({beat_clv} beat closing line)\n\n"
     return txt
 
 def log_and_score():
-    print("Executing v4.3 Opening-Locked + Closing Forward Tracking...")
+    print("Executing v5.0 Forward Tracking & CLV Grading...")
     totals_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     spreads_path = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
@@ -181,7 +182,6 @@ def log_and_score():
     fresh_totals = latest_totals[latest_totals['game_id'].isin(unstarted_ids)]
     fresh_spreads = latest_spreads[latest_spreads['game_id'].isin(unstarted_ids)]
 
-    # Permanently lock Tuesday Opening Line Picks
     lock_opening_picks(open_picks_path, fresh_spreads, fresh_totals)
 
     if os.path.exists(hist_totals_path):
@@ -233,11 +233,11 @@ def log_and_score():
     sp_ext_h, sp_ext_t = score_spread_bucket(scored_spreads, 5.0, 999.0, fallback_snaps)
     sp_str_h, sp_str_t = score_spread_bucket(scored_spreads, 3.5, 5.0, fallback_snaps)
     sp_mod_h, sp_mod_t = score_spread_bucket(scored_spreads, 2.0, 3.5, fallback_snaps)
-    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, 2.0, 999.0, fallback_snaps)
+    sp_all_h, sp_all_t = score_spread_bucket(scored_spreads, SPREAD_ACTION_MIN, 999.0, fallback_snaps)
 
-    tot_ext_h, tot_ext_t = score_total_bucket(scored_totals, 0.60)
-    tot_str_h, tot_str_t = score_total_bucket(scored_totals, 0.56, 0.60)
-    tot_mod_h, tot_mod_t = score_total_bucket(scored_totals, 0.53, 0.56)
+    tot_ext_h, tot_ext_t = score_total_bucket(scored_totals, 0.58)
+    tot_str_h, tot_str_t = score_total_bucket(scored_totals, 0.55, 0.58)
+    tot_mod_h, tot_mod_t = score_total_bucket(scored_totals, 0.53, 0.55)
     tot_all_h, tot_all_t = score_total_bucket(scored_totals, 0.53)
 
     margin_mae = mean_absolute_error(scored_spreads['actual_margin'], scored_spreads['proj_margin'])
@@ -250,24 +250,24 @@ def log_and_score():
     report += f"| 👑 **Solid Favs (62%–69% Win Prob)** | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[0]} | {fmt_rec(int(fav62_df['su_hit'].sum()), len(fav62_df))[1]} |\n"
     report += f"| 👉 **Mild Favs (50%–61% Win Prob)** | {fmt_rec(int(fav50_df['su_hit'].sum()), len(fav50_df))[0]} | {fmt_rec(int(fav50_df['su_hit'].sum()), len(fav50_df))[1]} |\n"
     report += f"| 🐶 **Underdog Outright Flips** | {fmt_rec(int(dog_df['su_hit'].sum()), len(dog_df))[0]} | {fmt_rec(int(dog_df['su_hit'].sum()), len(dog_df))[1]} |\n"
-    report += f"| **Disciplined Spread Edges ($\ge 2.0$ pts)** | {fmt_rec(sp_all_h, sp_all_t)[0]} | {fmt_rec(sp_all_h, sp_all_t)[1]} |\n"
-    report += f"| 💎 **Extreme Spreads ($\ge 5.0$ pts)** | {fmt_rec(sp_ext_h, sp_ext_t)[0]} | {fmt_rec(sp_ext_h, sp_ext_t)[1]} |\n"
+    report += f"| **Actionable Spreads ($\\ge {SPREAD_ACTION_MIN}$ pts)** | {fmt_rec(sp_all_h, sp_all_t)[0]} | {fmt_rec(sp_all_h, sp_all_t)[1]} |\n"
+    report += f"| 💎 **Extreme Spreads ($\\ge 5.0$ pts)** | {fmt_rec(sp_ext_h, sp_ext_t)[0]} | {fmt_rec(sp_ext_h, sp_ext_t)[1]} |\n"
     report += f"| 🔥 **Strong Spreads (3.5–4.9 pts)** | {fmt_rec(sp_str_h, sp_str_t)[0]} | {fmt_rec(sp_str_h, sp_str_t)[1]} |\n"
-    report += f"| 👉 **Moderate Spreads (2.0–3.4 pts)** | {fmt_rec(sp_mod_h, sp_mod_t)[0]} | {fmt_rec(sp_mod_h, sp_mod_t)[1]} |\n"
-    report += f"| **All Totals ($\ge 53\%$)** *(Total MAE: {total_mae:.2f})* | {fmt_rec(tot_all_h, tot_all_t)[0]} | {fmt_rec(tot_all_h, tot_all_t)[1]} |\n"
-    report += f"| 💎 **Extreme Totals ($\ge 60\%$)** | {fmt_rec(tot_ext_h, tot_ext_t)[0]} | {fmt_rec(tot_ext_h, tot_ext_t)[1]} |\n"
-    report += f"| 🔥 **Strong Totals (56%–59%)** | {fmt_rec(tot_str_h, tot_str_t)[0]} | {fmt_rec(tot_str_h, tot_str_t)[1]} |\n"
-    report += f"| 👉 **Moderate Totals (53%–55%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
+    report += f"| ⚪ **Moderate Spreads (2.0–3.4 pts) [Filtered]** | {fmt_rec(sp_mod_h, sp_mod_t)[0]} | {fmt_rec(sp_mod_h, sp_mod_t)[1]} |\n"
+    report += f"| **All Totals ($\\ge 53\\%$)** *(Total MAE: {total_mae:.2f})* | {fmt_rec(tot_all_h, tot_all_t)[0]} | {fmt_rec(tot_all_h, tot_all_t)[1]} |\n"
+    report += f"| 💎 **High-Conviction Totals ($\\ge 58\\%$)** | {fmt_rec(tot_ext_h, tot_ext_t)[0]} | {fmt_rec(tot_ext_h, tot_ext_t)[1]} |\n"
+    report += f"| 🔥 **Solid Totals (55%–57%)** | {fmt_rec(tot_str_h, tot_str_t)[0]} | {fmt_rec(tot_str_h, tot_str_t)[1]} |\n"
+    report += f"| 👉 **Moderate Totals (53%–54%)** | {fmt_rec(tot_mod_h, tot_mod_t)[0]} | {fmt_rec(tot_mod_h, tot_mod_t)[1]} |\n\n"
 
     report += compute_opening_clv_summary(open_picks_path, schedules, fallback_snaps)
 
     report += "### 📅 Performance by Week\n\n"
-    report += "| Week | Games | Outright Winners | Disciplined Spreads | Totals Calls |\n|:----:|:-----:|:----------------:|:-------------------:|:------------:|\n"
+    report += "| Week | Games | Outright Winners | Actionable Spreads (>=3.5) | Totals Calls |\n|:----:|:-----:|:----------------:|:---------------------------:|:------------:|\n"
     for wk in sorted(scored_spreads['week'].dropna().unique(), reverse=True):
         wk_nt = non_ties[non_ties['week'] == wk]
         wk_sp, wk_tot = scored_spreads[scored_spreads['week'] == wk], scored_totals[scored_totals['week'] == wk]
         w_su_h, w_su_t = int(wk_nt['su_hit'].sum()), len(wk_nt)
-        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, 2.0, 999.0, fallback_snaps)
+        w_sp_h, w_sp_t = score_spread_bucket(wk_sp, SPREAD_ACTION_MIN, 999.0, fallback_snaps)
         w_tot_h, w_tot_t = score_total_bucket(wk_tot, 0.53)
         pct_str = f"({(w_su_h/w_su_t)*100:.0f}%)" if w_su_t > 0 else "—"
         report += f"| Week {int(wk)} | {len(wk_sp)} | **{w_su_h}–{w_su_t - w_su_h}** {pct_str} | {f'{w_sp_h}–{w_sp_t - w_sp_h}' if w_sp_t > 0 else '—'} | {f'{w_tot_h}–{w_tot_t - w_tot_h}' if w_tot_t > 0 else '—'} |\n"
@@ -290,13 +290,13 @@ def log_and_score():
             su_str = f"{'✅' if hit_su else '❌'} {'🐶' if is_dog_pick(r) else ''}{r['projected_winner']}"
 
         diff, mkt, act_m = r.get('spread_diff'), r.get('spread_line'), r['actual_margin']
-        if pd.notnull(diff) and pd.notnull(mkt) and abs(diff) >= 2.0:
+        if pd.notnull(diff) and pd.notnull(mkt) and abs(diff) >= SPREAD_ACTION_MIN:
             if is_blowout_risk_row(r, fallback_snaps):
                 sp_badge = "⚠️ PASS (Blowout Risk)"
             else:
-                tier = "💎" if abs(diff) >= 5.0 else ("🔥" if abs(diff) >= 3.5 else "👉")
-                pick = (f"{home} -{abs(mkt):.1f}" if mkt > 0 else f"{home} +{abs(mkt):.1f}") if diff >= 2.0 else (f"{away} +{abs(mkt):.1f}" if mkt > 0 else f"{away} -{abs(mkt):.1f}")
-                hit = (act_m > mkt) if diff >= 2.0 else (act_m < mkt)
+                tier = "💎" if abs(diff) >= 5.0 else "🔥"
+                pick = (f"{home} -{abs(mkt):.1f}" if mkt > 0 else f"{home} +{abs(mkt):.1f}") if diff >= SPREAD_ACTION_MIN else (f"{away} +{abs(mkt):.1f}" if mkt > 0 else f"{away} -{abs(mkt):.1f}")
+                hit = (act_m > mkt) if diff >= SPREAD_ACTION_MIN else (act_m < mkt)
                 sp_badge = f"➖ {pick}" if act_m == mkt else (f"{'✅' if hit else '❌'} {tier}{pick}")
         else:
             sp_badge = "⚪ PASS"
@@ -305,7 +305,7 @@ def log_and_score():
         p_over, p_under = r.get('prob_over_market', 0), r.get('prob_under_market', 0)
         if pd.notnull(tl) and (p_over >= 0.53 or p_under >= 0.53):
             prob = max(p_over, p_under)
-            tier = "💎" if prob >= 0.60 else ("🔥" if prob >= 0.56 else "👉")
+            tier = "💎" if prob >= 0.58 else ("🔥" if prob >= 0.55 else "👉")
             side = "O" if p_over >= 0.53 else "U"
             hit = (act_t > tl) if side == "O" else (act_t < tl)
             tot_badge = f"➖ {side} {tl:.1f}" if act_t == tl else (f"{'✅' if hit else '❌'} {tier}{side} {tl:.1f}")
@@ -316,7 +316,7 @@ def log_and_score():
 
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"v4.3 CLV & performance report written: {report_path}")
+    print(f"v5.0 CLV & performance scorecard written: {report_path}")
 
 if __name__ == "__main__":
     log_and_score()
