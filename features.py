@@ -41,7 +41,6 @@ def build_causal_missing_snaps(schedules, snap_counts):
     snap_counts['offense_pct'] = pd.to_numeric(snap_counts['offense_pct'], errors='coerce').fillna(0.0)
     snap_counts['defense_pct'] = pd.to_numeric(snap_counts['defense_pct'], errors='coerce').fillna(0.0)
 
-    # Index snaps by (game_id, team)
     game_team_snaps = {}
     for (gid, team), grp in snap_counts.groupby(['game_id', 'team']):
         game_team_snaps[(gid, team)] = {
@@ -58,19 +57,18 @@ def build_causal_missing_snaps(schedules, snap_counts):
 
     for team in all_teams:
         team_games = completed[(completed['home_team'] == team) | (completed['away_team'] == team)].sort_values(by=['season', 'week'])
-        recent_4 = []  # list of game dicts within current season
+        recent_4 = []
         prev_season = None
 
         for _, g in team_games.iterrows():
             gid, ssn = g['game_id'], int(g['season'])
             if prev_season is not None and ssn != prev_season:
-                recent_4 = []  # Reset across offseasons so free agency doesn't count as injuries
+                recent_4 = []
 
             g_snaps = game_team_snaps.get((gid, team))
             miss_off, miss_def = 0.0, 0.0
 
             if g_snaps is not None and len(recent_4) >= 2:
-                # Aggregate prior 4-game usage for non-QB players
                 p_hist = {}
                 for past_dict in recent_4:
                     for pk, (opct, dpct, pname, ppos) in past_dict.items():
@@ -93,7 +91,6 @@ def build_causal_missing_snaps(schedules, snap_counts):
                     recent_4.pop(0)
             prev_season = ssn
 
-        # Export current core starters from team's latest 4 completed games
         if prev_season == max_season and len(recent_4) >= 2:
             p_curr = {}
             for past_dict in recent_4:
@@ -113,7 +110,7 @@ def build_causal_missing_snaps(schedules, snap_counts):
     return pd.DataFrame(missing_records), pd.DataFrame(current_core_rows)
 
 def build_features():
-    print("Building v4.1 Features (Non-QB Injuries, Tempo, PROE, ST EPA, Wind x Pass)...")
+    print("Building v5.0 Features (Non-QB Injuries, Tempo, PROE, ST EPA, Wind x Pass)...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     stats_path = os.path.join(config.DATA_DIR, 'raw_team_game_stats.csv')
     qb_path = os.path.join(config.DATA_DIR, 'raw_qb_game_stats.csv')
@@ -124,12 +121,14 @@ def build_features():
     qb_stats = pd.read_csv(qb_path)
     snap_counts = pd.read_csv(snap_path) if os.path.exists(snap_path) else pd.DataFrame()
 
-    for cache_file in ['live_starters.json', 'live_weather.json', 'live_injuries_cache.json']:
+    for cache_file in [
+        'live_starters.json', 'live_weather.json', 'live_injuries_cache.json',
+        'live_espn_lines.json', 'live_prediction_markets.json'
+    ]:
         cp = os.path.join(config.DATA_DIR, cache_file)
         if os.path.exists(cp):
             os.remove(cp)
 
-    # Stadium, Dome, Temp & Wind
     if 'roof' in schedules.columns:
         schedules['is_dome'] = schedules['roof'].fillna('').str.lower().isin(['dome', 'closed']).astype(int)
     else:
@@ -189,7 +188,6 @@ def build_features():
         pass1_list.append(td)
     stats_p1 = pd.concat(pass1_list).sort_values(by=['season', 'week'])
 
-    # Pass 2: Causal Opponent Adjustments (Pass, Rush, and Turnover-Capped Stable EPA)
     opp_lookup = stats_p1[[
         'game_id', 'team', 'rolling_off_pass_epa', 'rolling_off_rush_epa', 'rolling_off_stable_epa',
         'rolling_def_pass_epa', 'rolling_def_rush_epa', 'rolling_def_stable_epa'
@@ -236,12 +234,10 @@ def build_features():
     rolling_cols = [f'rolling_{c}' for c in model_team_cols]
     final_team_stats = stats_final[['game_id', 'team'] + rolling_cols].copy()
 
-    # Non-QB Missing Starter Snap Shares
     print("Calculating causal missing non-QB core starter snap shares...")
     missing_snaps_df, core_starters_df = build_causal_missing_snaps(schedules, snap_counts)
     core_starters_df.to_csv(os.path.join(config.DATA_DIR, 'current_core_starters.csv'), index=False)
 
-    # QB Baseline & Causal QB EWMA + QB Delta
     if 'qb_key' not in qb_stats.columns:
         qb_stats['qb_key'] = qb_stats['starter_qb'].apply(config.normalize_qb)
 
@@ -294,7 +290,6 @@ def build_features():
     full_game_team['missing_off_snaps'] = full_game_team['missing_off_snaps'].fillna(0.0)
     full_game_team['missing_def_snaps'] = full_game_team['missing_def_snaps'].fillna(0.0)
 
-    # Export Live Team Ratings (including off_snaps & summary EPA for Power Rankings)
     upcoming = schedules[schedules['home_score'].isna()]
     target_season = int(upcoming['season'].max()) if len(upcoming) > 0 else int(schedules['season'].max())
     live_cols = model_team_cols + ['off_snaps']
@@ -332,13 +327,12 @@ def build_features():
         model_data, full_game_team, left_on=['game_id', 'away_team'], right_on=['game_id', 'team'], how='inner'
     ).drop(columns=['team']).rename(columns={col: f"away_{col}" for col in all_features})
 
-    # Physics interaction: Wind x Combined Pass Rate
     model_data['wind_x_pass'] = model_data['wind'] * (model_data['home_rolling_off_pass_rate'] + model_data['away_rolling_off_pass_rate'])
 
     model_data = model_data.dropna(subset=[f"home_{c}" for c in rolling_cols] + [f"away_{c}" for c in rolling_cols])
     out_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     model_data.to_csv(out_path, index=False)
-    print(f"Success! v4.1 features saved: {out_path} ({len(model_data)} games)")
+    print(f"Success! v5.0 features saved: {out_path} ({len(model_data)} games)")
 
 if __name__ == "__main__":
     build_features()
