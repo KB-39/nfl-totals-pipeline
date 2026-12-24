@@ -12,7 +12,6 @@ from sklearn.metrics import mean_squared_error
 import config
 
 def compute_oof_orthogonal_test(oof_preds, lines, actuals, seasons):
-    """Computes strictly out-of-fold orthogonal residuals e_B = B - E[B | A] across seasons."""
     gkf = GroupKFold(n_splits=len(np.unique(seasons)))
     oof_eb = np.zeros(len(oof_preds))
     for tr_idx, val_idx in gkf.split(oof_preds, actuals, groups=seasons):
@@ -35,7 +34,7 @@ def eval_ortho_performance(eb, lines, actuals):
     return float(r_val), float(p_val), hits_all, tot_all, hits_str, tot_str
 
 def train_and_evaluate():
-    print("Training v4.2 Totals Model + Orthogonal Market Alpha Test...")
+    print("Training v5.0 Totals Model + Calibrated Orthogonal Alpha Engine...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -81,7 +80,6 @@ def train_and_evaluate():
     ensemble.fit(X_train, y_train)
     total_std = float(np.std(y_train - oof_preds, ddof=1))
 
-    # Orthogonal Residual Test on Training OOF (2022-2025)
     tr_mask = train_df['total_line'].notnull().values
     tr_lines = train_df.loc[tr_mask, 'total_line'].values
     tr_acts = y_train.values[tr_mask]
@@ -89,9 +87,8 @@ def train_and_evaluate():
     oof_eb, tot_mkt_reg = compute_oof_orthogonal_test(oof_preds[tr_mask], tr_lines, tr_acts, tr_seasons)
     oof_r, oof_p, oof_h, oof_t, oof_sh, oof_st = eval_ortho_performance(oof_eb, tr_lines, tr_acts)
 
-    # Fit Calibrator on Orthogonal Residuals
     valid_cal = tr_acts != tr_lines
-    tot_prob_cal = LogisticRegression(fit_intercept=False)
+    tot_prob_cal = LogisticRegression(fit_intercept=False, C=100.0)
     tot_prob_cal.fit(oof_eb[valid_cal].reshape(-1, 1), (tr_acts[valid_cal] > tr_lines[valid_cal]).astype(int))
     cal_coef = float(tot_prob_cal.coef_[0][0])
 
@@ -103,7 +100,7 @@ def train_and_evaluate():
     report_path = os.path.join(config.REPORTS_DIR, 'model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.2 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v5.0 Totals Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df[config.TARGET_COL]
@@ -123,18 +120,16 @@ def train_and_evaluate():
     te_pct = f"{(te_h/te_t)*100:.1f}%" if te_t > 0 else "—"
     te_spct = f"{(te_sh/te_st)*100:.1f}%" if te_st > 0 else "—"
 
-    report = f"""# v4.2 Totals Model & Orthogonal Alpha Evaluation
+    report = f"""# v5.0 Totals Model & Orthogonal Alpha Evaluation
 
 ## Raw Football Accuracy (2026 Holdout: {len(test_df)} games)
 | Model | RMSE |
 |-------|:----:|
 | **Naive Baseline** | {base_rmse:.4f} |
-| **v4.2 Learned Ensemble** (`alpha={best_alpha}`, Ridge `{best_w:.2f}` / GBT `{1.0 - best_w:.2f}`) | **{ens_rmse:.4f}** |
+| **v5.0 Learned Ensemble** (`alpha={best_alpha}`, Ridge `{best_w:.2f}` / GBT `{1.0 - best_w:.2f}`) | **{ens_rmse:.4f}** |
 | **Market Closing Total (Reference)** | {mkt_rmse:.4f} |
 
 ## 🔬 Orthogonal Market Alpha Test (`e_B = Proj - E[Proj | Market_Line]`)
-*Tests whether the model adds genuine predictive signal **on top of** NFL closing totals without shrinkage bias:*
-
 | Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF ({oof_t} games)** | `{oof_r:+.4f}` | `{oof_p:.4f}` | **{oof_h}–{oof_t - oof_h}** ({oof_pct}) | **{oof_sh}–{oof_st - oof_sh}** ({oof_spct}) |
@@ -144,7 +139,7 @@ def train_and_evaluate():
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Totals v4.2 orthogonal audit written: {report_path}")
+    print(f"Totals v5.0 orthogonal audit written: {report_path}")
 
 if __name__ == "__main__":
     train_and_evaluate()
