@@ -2,7 +2,6 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
-from scipy.stats import norm
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
@@ -28,19 +27,19 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v4.3 Grounded Orthogonal Totals with ESPN Live Odds...")
+    print("Generating v5.0 Empirically Calibrated Totals with ESPN Live Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     core_path = os.path.join(config.DATA_DIR, 'current_core_starters.csv')
     model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
     mkt_reg_path = os.path.join(config.MODEL_DIR, 'tot_mkt_reg.pkl')
-    std_path = os.path.join(config.MODEL_DIR, 'total_std.pkl')
+    cal_path = os.path.join(config.MODEL_DIR, 'tot_prob_cal.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(std_path):
+    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(cal_path):
         import model as totals_model
         totals_model.train_and_evaluate()
 
@@ -50,7 +49,7 @@ def generate_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(model_path, 'rb') as f: model = pickle.load(f)
     with open(mkt_reg_path, 'rb') as f: tot_mkt_reg = pickle.load(f)
-    with open(std_path, 'rb') as f: total_std = float(pickle.load(f))
+    with open(cal_path, 'rb') as f: tot_prob_cal = pickle.load(f)
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
     with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
     with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
@@ -68,7 +67,6 @@ def generate_projections():
         pd.DataFrame(columns=output_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_projections.csv'), index=False)
         return
 
-    # Ingest ESPN live lines
     espn_odds = fetch_espn_lines()
     if len(espn_odds) > 0 and 'espn_total' in espn_odds.columns:
         upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_total']], on=['home_team', 'away_team'], how='left')
@@ -137,7 +135,6 @@ def generate_projections():
 
     proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
 
-    # Unbiased Orthogonal Residual with Bounded Scale (prevents 3.3x inflation)
     if 'total_line' in proj_data.columns:
         valid_mask = proj_data['total_line'].notnull()
         proj_data['market_diff'] = np.nan
@@ -151,7 +148,12 @@ def generate_projections():
             equiv_diff = ortho_eb / slope_c1
             proj_data.loc[valid_mask, 'market_diff'] = equiv_diff
 
-            p_over = norm.cdf(equiv_diff / (2.0 * total_std))
+            cal_slope = float(tot_prob_cal.coef_[0][0])
+            if cal_slope > 0.0:
+                p_over = tot_prob_cal.predict_proba(ortho_eb.reshape(-1, 1))[:, 1]
+            else:
+                p_over = np.full(len(ortho_eb), 0.50)
+
             proj_data.loc[valid_mask, 'prob_over_market'] = p_over
             proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
     else:
@@ -163,7 +165,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v4.3 Grounded Totals with ESPN odds saved to {out_path}")
+    print(f"Success! v5.0 Calibrated Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
