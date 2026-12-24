@@ -34,7 +34,7 @@ def eval_ortho_ats(eb, lines, actuals):
     return float(r_val), float(p_val), hits_all, tot_all, hits_str, tot_str
 
 def train_spread_models():
-    print("Training v4.2 Direct Margin Model + Orthogonal ATS Alpha Test...")
+    print("Training v5.0 Direct Margin Model + Calibrated Moneyline & ATS Engine...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
     df = df[df['home_score'].notnull() & df['away_score'].notnull()].copy()
@@ -82,10 +82,9 @@ def train_spread_models():
     margin_std = float(np.std(y_train - oof_margin, ddof=1))
 
     win_mask = y_train != 0
-    win_cal = LogisticRegression(fit_intercept=False)
+    win_cal = LogisticRegression(fit_intercept=False, C=100.0)
     win_cal.fit(oof_margin[win_mask].reshape(-1, 1), (y_train[win_mask] > 0).astype(int))
 
-    # Orthogonal Residual Test on Training OOF (2022-2025)
     tr_mask = train_df['spread_line'].notnull().values
     tr_lines = train_df.loc[tr_mask, 'spread_line'].values
     tr_acts = y_train.values[tr_mask]
@@ -94,7 +93,7 @@ def train_spread_models():
     oof_r, oof_p, oof_h, oof_t, oof_sh, oof_st = eval_ortho_ats(oof_eb, tr_lines, tr_acts)
 
     valid_cal = tr_acts != tr_lines
-    spread_cal = LogisticRegression(fit_intercept=False)
+    spread_cal = LogisticRegression(fit_intercept=False, C=100.0)
     spread_cal.fit(oof_eb[valid_cal].reshape(-1, 1), (tr_acts[valid_cal] > tr_lines[valid_cal]).astype(int))
     sp_coef = float(spread_cal.coef_[0][0])
 
@@ -107,7 +106,7 @@ def train_spread_models():
     report_path = os.path.join(config.REPORTS_DIR, 'spread_model_evaluation.md')
     if len(test_df) == 0:
         with open(report_path, 'w') as f:
-            f.write("# v4.2 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
+            f.write("# v5.0 Margin Evaluation\n\n*No completed holdout games available yet.*\n")
         return
 
     X_test, y_test = test_df[feature_cols], test_df['actual_margin']
@@ -141,18 +140,16 @@ def train_spread_models():
     te_pct = f"{(te_h/te_t)*100:.1f}%" if te_t > 0 else "—"
     te_spct = f"{(te_sh/te_st)*100:.1f}%" if te_st > 0 else "—"
 
-    report = f"""# v4.2 Direct Margin & Orthogonal ATS Alpha Evaluation
+    report = f"""# v5.0 Direct Margin & Orthogonal ATS Alpha Evaluation
 
 ## Raw Football Performance (2026 Holdout: {len(test_df)} games)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
 | **Naive Mean Baseline** | — | — | {base_mae:.2f} pts |
-| **v4.2 Learned Ensemble** (`alpha={best_alpha}`, `{best_w:.2f}` / `{1.0 - best_w:.2f}`) | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
+| **v5.0 Learned Ensemble** (`alpha={best_alpha}`, `{best_w:.2f}` / `{1.0 - best_w:.2f}`) | **{su_acc * 100:.1f}%** | {win_brier:.4f} | **{model_mae:.2f} pts** |
 | **Market Closing Spread (Reference)** | {mkt_acc * 100:.1f}% | {mkt_brier:.4f} | {mkt_mae:.2f} pts |
 
 ## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
-*Eliminates underdog shrinkage bias cleanly and tests true ATS edge across 1,260+ games:*
-
 | Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF ({oof_t} games)** | `{oof_r:+.4f}` | `{oof_p:.4f}` | **{oof_h}–{oof_t - oof_h}** ({oof_pct}) | **{oof_sh}–{oof_st - oof_sh}** ({oof_spct}) |
@@ -162,7 +159,7 @@ def train_spread_models():
 """
     with open(report_path, 'w') as f:
         f.write(report)
-    print(f"Spread v4.2 orthogonal audit written: {report_path}")
+    print(f"Spread v5.0 orthogonal audit written: {report_path}")
 
 if __name__ == "__main__":
     train_spread_models()
