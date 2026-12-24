@@ -10,7 +10,7 @@ from project import compute_live_missing_snaps
 from espn_lines import fetch_espn_lines
 
 def generate_spread_projections():
-    print("Generating v4.3 Grounded Spreads & Scores with ESPN Live Odds...")
+    print("Generating v5.0 Empirically Calibrated Spreads & Moneyline Projections...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -19,13 +19,14 @@ def generate_spread_projections():
     
     margin_path = os.path.join(config.MODEL_DIR, 'margin_model.pkl')
     win_cal_path = os.path.join(config.MODEL_DIR, 'win_prob_calibrator.pkl')
+    sp_cal_path = os.path.join(config.MODEL_DIR, 'spread_calibrator.pkl')
     mstd_path = os.path.join(config.MODEL_DIR, 'margin_std.pkl')
     sp_reg_path = os.path.join(config.MODEL_DIR, 'sp_mkt_reg.pkl')
     base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
     wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
     temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
 
-    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path):
+    if not os.path.exists(margin_path) or not os.path.exists(win_cal_path) or not os.path.exists(sp_cal_path):
         import spread_model
         spread_model.train_spread_models()
 
@@ -35,6 +36,7 @@ def generate_spread_projections():
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
     with open(margin_path, 'rb') as f: margin_model = pickle.load(f)
     with open(win_cal_path, 'rb') as f: win_cal = pickle.load(f)
+    with open(sp_cal_path, 'rb') as f: spread_cal = pickle.load(f)
     with open(sp_reg_path, 'rb') as f: sp_mkt_reg = pickle.load(f)
     with open(mstd_path, 'rb') as f: margin_std = float(pickle.load(f))
     with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
@@ -57,7 +59,6 @@ def generate_spread_projections():
         pd.DataFrame(columns=empty_cols).to_csv(os.path.join(config.DATA_DIR, 'latest_spread_projections.csv'), index=False)
         return
 
-    # Ingest ESPN live spreads
     espn_odds = fetch_espn_lines()
     if len(espn_odds) > 0 and 'espn_spread' in espn_odds.columns:
         upcoming_games = pd.merge(upcoming_games, espn_odds[['home_team', 'away_team', 'espn_spread']], on=['home_team', 'away_team'], how='left')
@@ -142,7 +143,6 @@ def generate_spread_projections():
     proj_data['projected_winner'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_team'], proj_data['away_team'])
     proj_data['win_probability'] = np.where(proj_data['proj_margin'] >= 0, proj_data['home_win_prob'], proj_data['away_win_prob'])
 
-    # Unbiased Orthogonal Residual
     if 'spread_line' in proj_data.columns:
         proj_data['spread_line'] = pd.to_numeric(proj_data['spread_line'], errors='coerce')
         valid_sp = proj_data['spread_line'].notnull()
@@ -157,7 +157,12 @@ def generate_spread_projections():
             equiv_diff = ortho_sp / slope_c1
             proj_data.loc[valid_sp, 'spread_diff'] = equiv_diff
 
-            proj_data.loc[valid_sp, 'spread_cover_prob'] = norm.cdf(np.abs(equiv_diff) / (2.0 * margin_std))
+            sp_slope = float(spread_cal.coef_[0][0])
+            if sp_slope > 0.0:
+                proj_data.loc[valid_sp, 'spread_cover_prob'] = spread_cal.predict_proba(np.abs(ortho_sp).reshape(-1, 1))[:, 1]
+            else:
+                proj_data.loc[valid_sp, 'spread_cover_prob'] = 0.50
+
             blended_home_win = norm.cdf(((pm_vals + sl_vals) / 2.0) / margin_std)
             mkt_home_win = norm.cdf(sl_vals / margin_std)
             blended_pick = np.where(pm_vals >= 0, blended_home_win, 1.0 - blended_home_win)
@@ -171,7 +176,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v4.3 Grounded spreads with ESPN odds saved to {out_csv}")
+    print(f"Success! v5.0 Calibrated spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
