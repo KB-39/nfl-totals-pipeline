@@ -50,9 +50,10 @@ jobs:
         python spread_model.py
         python spread_project.py
 
-    - name: Run Phase 4 (Power Rankings, Scoring & Live Mobile Dashboard)
+    - name: Run Phase 4 (Power Rankings, Backtest, Scoring & Dashboard)
       run: |
         python power_rankings.py
+        python backtest.py
         python forward_log.py
         python signals.py
 
@@ -62,7 +63,7 @@ jobs:
     - name: Bundle Full Codebase for Audit (All Python Files + Core Evaluations)
       run: |
         mkdir -p reports
-        python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt', 'reports/model_evaluation.md', 'reports/spread_model_evaluation.md', 'reports/forward_scoring.md']); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
+        python -c "import glob, os; files = sorted(glob.glob('*.py') + glob.glob('.github/workflows/*.yml') + ['requirements.txt', 'reports/model_evaluation.md', 'reports/spread_model_evaluation.md', 'reports/backtest_calibration.md', 'reports/forward_scoring.md']); out = open('reports/code_bundle.txt', 'w'); [out.write(f'\n==================== FILE: {p} ====================\n' + open(p).read() + '\n') for p in files if os.path.exists(p)]; out.close(); print('Bundled', len(files), 'files')"
 
     - name: Commit and Push Reports & Front-Page README
       run: |
@@ -70,7 +71,7 @@ jobs:
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
         git add data/ models/ reports/ logs/ README.md
-        git commit -m "Automated Pipeline Run: Validated v3.1 Dashboard & Complete Code Bundle" || echo "No changes to commit"
+        git commit -m "Automated Pipeline Run: Validated v5.0 Prediction Markets & Backtest Calibration" || echo "No changes to commit"
         git pull --rebase || true
         git push
 
