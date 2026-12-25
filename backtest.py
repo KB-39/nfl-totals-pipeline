@@ -10,12 +10,13 @@ from sklearn.pipeline import Pipeline
 from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_squared_error, brier_score_loss, log_loss
 import config
+from sim_engine import simulate_matchup
 
-def _train_oof_ensemble(df, feature_cols, target_col):
+def _train_oof_margin_ensemble(df, feature_cols):
     seasons = df['season'].values
     unique_seasons = np.unique(seasons)
     X = df[feature_cols].values
-    y = df[target_col].values
+    y = df['actual_margin'].values
 
     oof_preds = np.zeros(len(df))
     alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0]
@@ -65,7 +66,7 @@ def _calc_vig_roi(hits, misses):
     return f"**{hits}–{misses}**", f"{(hits / total) * 100:.1f}%", f"`{roi:+.1f}%`"
 
 def run_backtest():
-    print("Running v5.0 Strictly Causal Walk-Forward Backtest & Calibration Audit...")
+    print("Running v5.1 Drive-Level Simulation Walk-Forward Backtest & Calibration Audit...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -84,16 +85,27 @@ def run_backtest():
     ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'rest_diff']
     sp_features = [c for c in sp_features if c in df.columns]
 
-    tot_features = [
-        col for col in df.columns
-        if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-        or col.startswith('home_missing_') or col.startswith('away_missing_')
-    ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'home_rest', 'away_rest']
-    tot_features = [c for c in tot_features if c in df.columns]
+    print(f"Generating OOF margin predictions across {len(df)} games ({eval_years})...")
+    df['oof_margin'] = _train_oof_margin_ensemble(df, sp_features)
 
-    print(f"Generating season-blocked OOF predictions across {len(df)} games ({eval_years})...")
-    df['oof_margin'] = _train_oof_ensemble(df, sp_features, 'actual_margin')
-    df['oof_total'] = _train_oof_ensemble(df, tot_features, config.TARGET_COL)
+    print(f"Running Monte Carlo drive-level simulations across all {len(df)} historical games...")
+    sim_totals = []
+    sim_over_probs = []
+    for _, row in df.iterrows():
+        sim_res = simulate_matchup(row)
+        sim_tot = sim_res['sim_total_mean']
+        sim_totals.append(sim_tot)
+
+        t_line = row.get('total_line')
+        if pd.notnull(t_line):
+            arr = sim_res['sim_totals_array']
+            p_o = float(np.mean(arr > float(t_line)) + 0.5 * np.mean(arr == float(t_line)))
+            sim_over_probs.append(p_o)
+        else:
+            sim_over_probs.append(np.nan)
+
+    df['oof_total'] = sim_totals
+    df['tot_sim_over_prob'] = sim_over_probs
 
     seasons = df['season'].values
     unique_seasons = np.unique(seasons)
@@ -103,14 +115,12 @@ def run_backtest():
     df['sp_ortho'] = np.nan
     df['sp_equiv_diff'] = np.nan
     df['sp_cal_prob'] = np.nan
-    df['tot_ortho'] = np.nan
-    df['tot_equiv_diff'] = np.nan
-    df['tot_cal_over_prob'] = np.nan
 
     for val_season in unique_seasons:
         tr = seasons != val_season
         va = seasons == val_season
 
+        # 1. Moneyline Calibrator + Market Implied ML
         tr_win = tr & (df['actual_margin'].values != 0)
         w_cal = LogisticRegression(fit_intercept=False, C=100.0)
         w_cal.fit(df.loc[tr_win, 'oof_margin'].values.reshape(-1, 1), (df.loc[tr_win, 'actual_margin'].values > 0).astype(int))
@@ -123,6 +133,7 @@ def run_backtest():
         if va_sp.any():
             df.loc[va_sp, 'mkt_home_win_prob'] = m_cal.predict_proba(df.loc[va_sp, 'spread_line'].values.reshape(-1, 1))[:, 1]
 
+        # 2. Spread Orthogonal Model
         tr_sp = tr & df['spread_line'].notnull().values
         sp_reg = LinearRegression().fit(df.loc[tr_sp, 'spread_line'].values.reshape(-1, 1), df.loc[tr_sp, 'oof_margin'].values)
         tr_eb_sp = df.loc[tr_sp, 'oof_margin'].values - sp_reg.predict(df.loc[tr_sp, 'spread_line'].values.reshape(-1, 1))
@@ -143,27 +154,7 @@ def run_backtest():
             else:
                 df.loc[va_sp, 'sp_cal_prob'] = 0.50
 
-        tr_tot = tr & df['total_line'].notnull().values
-        tot_reg = LinearRegression().fit(df.loc[tr_tot, 'total_line'].values.reshape(-1, 1), df.loc[tr_tot, 'oof_total'].values)
-        tr_eb_tot = df.loc[tr_tot, 'oof_total'].values - tot_reg.predict(df.loc[tr_tot, 'total_line'].values.reshape(-1, 1))
-        tr_act_tot = df.loc[tr_tot, config.TARGET_COL].values
-        tr_line_tot = df.loc[tr_tot, 'total_line'].values
-        valid_tot_cal = tr_act_tot != tr_line_tot
-        tot_cal = LogisticRegression(fit_intercept=False, C=100.0)
-        tot_cal.fit(tr_eb_tot[valid_tot_cal].reshape(-1, 1), (tr_act_tot[valid_tot_cal] > tr_line_tot[valid_tot_cal]).astype(int))
-
-        va_tot = va & df['total_line'].notnull().values
-        if va_tot.any():
-            va_tlines = df.loc[va_tot, 'total_line'].values
-            va_teb = df.loc[va_tot, 'oof_total'].values - tot_reg.predict(va_tlines.reshape(-1, 1))
-            slope_tot = max(float(tot_reg.coef_[0]), 0.70)
-            df.loc[va_tot, 'tot_ortho'] = va_teb
-            df.loc[va_tot, 'tot_equiv_diff'] = va_teb / slope_tot
-            if float(tot_cal.coef_[0][0]) > 0:
-                df.loc[va_tot, 'tot_cal_over_prob'] = tot_cal.predict_proba(va_teb.reshape(-1, 1))[:, 1]
-            else:
-                df.loc[va_tot, 'tot_cal_over_prob'] = 0.50
-
+    # A. Moneyline Calibration
     ml_df = df[df['actual_margin'] != 0].copy()
     ml_df['pick_prob'] = np.where(ml_df['oof_margin'] >= 0, ml_df['model_home_win_prob'], 1.0 - ml_df['model_home_win_prob'])
     ml_df['pick_hit'] = ((ml_df['oof_margin'] >= 0) == (ml_df['actual_margin'] > 0)).astype(int)
@@ -181,6 +172,7 @@ def run_backtest():
             ece_sum += (len(sub) / len(ml_df)) * abs(act_p - exp_p)
             ml_cal_rows.append(f"| {lbl} | {len(sub)} | {exp_p*100:.1f}% | **{act_p*100:.1f}%** ({int(sub['pick_hit'].sum())}–{len(sub)-int(sub['pick_hit'].sum())}) | {(act_p-exp_p)*100:+.1f}% |")
 
+    # B. Prediction Market (+EV Moneyline)
     pm_df = df[df['mkt_home_win_prob'].notnull()].copy()
     pm_df['home_edge'] = pm_df['model_home_win_prob'] - pm_df['mkt_home_win_prob']
     pm_df['away_edge'] = (1.0 - pm_df['model_home_win_prob']) - (1.0 - pm_df['mkt_home_win_prob'])
@@ -207,6 +199,7 @@ def run_backtest():
                 best_pm_roi = roi_0
             pm_rows.append(f"| `>= +{edge_th*100:.0f}%` EV | {len(sub)} | {avg_price:.1f}¢ | {win_rate:.1f}% | `{roi_0:+.2f}%` | `{roi_15:+.2f}%` |")
 
+    # C. Spreads Audit (>= 3.5 pts)
     sp_df = df[df['spread_line'].notnull() & (df['actual_margin'] != df['spread_line'])].copy()
     sp_df['abs_diff'] = sp_df['sp_equiv_diff'].abs()
     sp_df['sp_hit'] = (((sp_df['sp_equiv_diff'] > 0) & (sp_df['actual_margin'] > sp_df['spread_line'])) |
@@ -230,35 +223,41 @@ def run_backtest():
             sp_35_pct = (hits / len(sub)) * 100.0
         sp_rows.append(f"| {lbl} | {rec} | {pct} | {roi} |")
 
+    # D. Totals Audit via Monte Carlo Simulation
     tot_df = df[df['total_line'].notnull() & (df[config.TARGET_COL] != df['total_line'])].copy()
-    tot_df['abs_diff'] = tot_df['tot_equiv_diff'].abs()
-    tot_df['tot_hit'] = (((tot_df['tot_equiv_diff'] > 0) & (tot_df[config.TARGET_COL] > tot_df['total_line'])) |
-                         ((tot_df['tot_equiv_diff'] < 0) & (tot_df[config.TARGET_COL] < tot_df['total_line']))).astype(int)
-    tot_r, tot_p = pearsonr(tot_df['tot_ortho'], tot_df[config.TARGET_COL] - tot_df['total_line'])
+    tot_df['tot_edge'] = tot_df['oof_total'] - tot_df['total_line']
+    tot_df['abs_diff'] = tot_df['tot_edge'].abs()
+    tot_df['tot_hit'] = (((tot_df['tot_edge'] > 0) & (tot_df[config.TARGET_COL] > tot_df['total_line'])) |
+                         ((tot_df['tot_edge'] < 0) & (tot_df[config.TARGET_COL] < tot_df['total_line']))).astype(int)
+
+    tot_r, tot_p = pearsonr(tot_df['tot_edge'], tot_df[config.TARGET_COL] - tot_df['total_line'])
 
     tot_buckets = [
         (0.0, 2.0, "Noise (< 2.0 pts)"),
         (2.0, 3.5, "Moderate (2.0–3.4 pts)"),
         (3.5, 5.0, "Strong (3.5–4.9 pts)"),
         (5.0, 999.0, "Extreme (5.0+ pts)"),
-        (3.5, 999.0, "**Strong + Extreme (>= 3.5 pts)**")
+        (3.5, 999.0, "**Simulated Discrepancies (>= 3.5 pts)**")
     ]
     tot_rows = []
+    tot_35_pct = 0.0
     for lo, hi, lbl in tot_buckets:
         sub = tot_df[(tot_df['abs_diff'] >= lo) & (tot_df['abs_diff'] < hi)]
         hits = int(sub['tot_hit'].sum())
         misses = len(sub) - hits
         rec, pct, roi = _calc_vig_roi(hits, misses)
+        if lo == 3.5 and hi == 999.0 and len(sub) > 0:
+            tot_35_pct = (hits / len(sub)) * 100.0
         tot_rows.append(f"| {lbl} | {rec} | {pct} | {roi} |")
 
-    report = f"""# 🔬 v5.0 Walk-Forward Backtest & Calibration Audit ({min(eval_years)}–{max(eval_years)})
+    report = f"""# 🔬 v5.1 Drive-Level Simulation & Calibration Audit ({min(eval_years)}–{max(eval_years)})
 
-*Strictly out-of-sample season-blocked predictions across **{len(df)} completed NFL games** (zero future leakage).*
+*Strictly causal out-of-sample drive-level simulations across **{len(df)} completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*Evaluates whether `win_probability` is properly calibrated for Kalshi & Polymarket binary contract pricing (`Brier: {ml_brier:.4f}` • `LogLoss: {ml_ll:.4f}` • `Calibration Error (ECE): {ece_sum*100:.2f}%`).*
+*`win_probability` reliability (`Brier: {ml_brier:.4f}` • `LogLoss: {ml_ll:.4f}` • `ECE: {ece_sum*100:.2f}%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
@@ -266,8 +265,6 @@ def run_backtest():
 {chr(10).join(ml_cal_rows) or "| — | 0 | — | — | — |"}
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
-*Assumes buying binary YES shares at closing market implied price (`0¢` limit fill vs `+1.5¢` spread/fee).*
-
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
 {chr(10).join(pm_rows) or "| — | 0 | — | — | — | — |"}
@@ -283,11 +280,11 @@ def run_backtest():
 
 ---
 
-## 3. 🔢 Totals Walk-Forward O/U Audit (Closing Line Reference)
-*Orthogonal closing-line correlation across {len(tot_df)} games: `r = {tot_r:+.4f}` (`p = {tot_p:.4f}`).*
+## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
+*Pace $\times$ Drive Efficiency simulation vs. Market Closing Line: `r = {tot_r:+.4f}` (`p = {tot_p:.4f}`).*
 
-| Edge Bucket (`|equiv_diff|`) | O/U Record | Win % | `-110` Book ROI |
-|:-----------------------------|:----------:|:-----:|:---------------:|
+| Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
+|:-----------------------------------|:----------:|:-----:|:---------------:|
 {chr(10).join(tot_rows)}
 """
     report_path = os.path.join(config.REPORTS_DIR, 'backtest_calibration.md')
@@ -303,12 +300,13 @@ def run_backtest():
         'pm_4pct_roi': round(float(best_pm_roi), 2),
         'sp_35_pct': round(float(sp_35_pct), 1),
         'tot_r': round(float(tot_r), 4),
-        'tot_p': round(float(tot_p), 4)
+        'tot_p': round(float(tot_p), 4),
+        'tot_35_pct': round(float(tot_35_pct), 1)
     }
     with open(os.path.join(config.DATA_DIR, 'backtest_summary.json'), 'w') as f:
         json.dump(summary, f)
 
-    print(f"Walk-forward backtest report saved to {report_path}")
+    print(f"Drive simulation walk-forward audit saved to {report_path}")
 
 if __name__ == "__main__":
     run_backtest()
