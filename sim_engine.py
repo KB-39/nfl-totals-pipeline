@@ -6,8 +6,8 @@ SIM_GAMES = 10000
 def estimate_game_possessions(home_sec, away_sec, home_pass_oe, away_pass_oe, home_pass_rate, away_pass_rate, wind, is_dome):
     """
     NFL average is 10.8 possessions per team per game.
-    Fast pace / pass-heavy teams expand drives to ~11.8 - 12.2.
-    Slow pace / run-heavy teams in wind contract drives to ~9.4 - 9.8.
+    Fast pace / pass-heavy teams expand drives to ~11.6 - 12.2.
+    Slow pace / run-heavy teams in wind contract drives to ~9.4 - 10.0.
     """
     h_sec = float(np.clip(home_sec, 24.0, 33.0)) if pd.notnull(home_sec) else 28.5
     a_sec = float(np.clip(away_sec, 24.0, 33.0)) if pd.notnull(away_sec) else 28.5
@@ -26,20 +26,23 @@ def estimate_game_possessions(home_sec, away_sec, home_pass_oe, away_pass_oe, ho
     net_poss = 10.8 + pace_delta + pass_delta - wind_penalty
     return float(np.clip(net_poss, 9.4, 12.2))
 
-def calculate_drive_probabilities(off_epa, def_epa, rz_rate, qb_delta, st_epa):
+def calculate_drive_probabilities(off_epa, def_epa_conceded, rz_rate, qb_delta, st_epa):
     """
     Empirically calibrated to NFL drive distributions (2020-2026):
+    - def_epa_conceded > 0 means generous/bad defense (increases offensive scoring)
+    - def_epa_conceded < 0 means stingy/elite defense (decreases offensive scoring)
     - P(Touchdown): baseline 23.5%, range [16.0%, 32.0%]
     - P(Field Goal): baseline 15.5%, range [12.0%, 19.5%]
     - P(Zero Points): baseline 61.0%, range [50.0%, 72.0%]
     """
-    net_eff = float(off_epa or 0.0) - float(def_epa or 0.0) + (float(qb_delta or 0.0) * 0.5)
+    # ADDITIVE MATCHUP: offense advantage + defense generosity + QB replacement delta
+    net_eff = float(off_epa or 0.0) + float(def_epa_conceded or 0.0) + (float(qb_delta or 0.0) * 0.5)
     net_eff = float(np.clip(net_eff, -0.35, 0.35))
 
     rz_boost = (float(rz_rate or 0.55) - 0.55) * 0.08
     st_boost = float(np.clip(st_epa or 0.0, -3.0, 3.0)) * 0.005
 
-    # Calibrated scaling (prevents blowing out to 6 pts or 40 pts)
+    # Grounded scaling: +0.10 EPA adds ~2.2% to TD probability
     p_td = 0.235 + (net_eff * 0.22) + rz_boost
     p_td = float(np.clip(p_td, 0.16, 0.33))
 
@@ -75,7 +78,6 @@ def simulate_game_drives(home_poss, away_poss, home_probs, away_probs, n_sims=SI
     return h_scores, a_scores, totals, margins
 
 def _get_team_epa(row, prefix):
-    # Robust composite: uses pre-calculated composite or blends pass/rush splits
     comp_off = row.get(f"{prefix}_rolling_adj_off_epa")
     if pd.notnull(comp_off):
         off_epa = float(comp_off)
@@ -110,11 +112,13 @@ def simulate_matchup(row):
     h_off_epa, h_def_epa = _get_team_epa(row, 'home')
     a_off_epa, a_def_epa = _get_team_epa(row, 'away')
 
+    # Home offense vs Away defense conceded
     h_rz = row.get('home_rolling_off_redzone_td_rate')
     h_qb_delta = row.get('home_rolling_qb_delta')
     h_st = row.get('home_rolling_st_epa')
     home_probs = calculate_drive_probabilities(h_off_epa, a_def_epa, h_rz, h_qb_delta, h_st)
 
+    # Away offense vs Home defense conceded
     a_rz = row.get('away_rolling_off_redzone_td_rate')
     a_qb_delta = row.get('away_rolling_qb_delta')
     a_st = row.get('away_rolling_st_epa')
