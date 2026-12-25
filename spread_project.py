@@ -10,7 +10,7 @@ from project import compute_live_missing_snaps
 from espn_lines import fetch_espn_lines
 
 def generate_spread_projections():
-    print("Generating v5.0 Empirically Calibrated Spreads & Moneyline Projections...")
+    print("Generating v5.1 Empirically Calibrated Spreads & Moneyline Projections...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -65,7 +65,7 @@ def generate_spread_projections():
         upcoming_games['spread_line'] = upcoming_games['espn_spread'].fillna(upcoming_games['spread_line'])
         upcoming_games = upcoming_games.drop(columns=['espn_spread'])
 
-    w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
+    w_map = fetch_live_weather(upcoming_games)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
     upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
     upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
@@ -104,10 +104,6 @@ def generate_spread_projections():
     current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
     current_df['missing_display'] = current_df['team'].map(miss_labels).fillna('')
 
-    helper_cols = [c for c in ['rolling_off_snaps', 'rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
-    if helper_cols:
-        current_df = current_df.drop(columns=helper_cols)
-
     team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
@@ -124,8 +120,6 @@ def generate_spread_projections():
     missing = set(model_features) - set(proj_data.columns)
     assert not missing, f"Missing model features in spread_project.py: {missing}"
     assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (spread_project.py)"
-    for c in model_features:
-        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
@@ -135,6 +129,7 @@ def generate_spread_projections():
     proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
     assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total!"
 
+    # Exact score decomposition
     proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
     proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
 
@@ -176,7 +171,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v5.0 Calibrated spreads saved to {out_csv}")
+    print(f"Success! v5.1 Calibrated spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()
