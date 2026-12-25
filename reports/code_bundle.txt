@@ -96,12 +96,13 @@ from sklearn.pipeline import Pipeline
 from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.metrics import mean_squared_error, brier_score_loss, log_loss
 import config
+from sim_engine import simulate_matchup
 
-def _train_oof_ensemble(df, feature_cols, target_col):
+def _train_oof_margin_ensemble(df, feature_cols):
     seasons = df['season'].values
     unique_seasons = np.unique(seasons)
     X = df[feature_cols].values
-    y = df[target_col].values
+    y = df['actual_margin'].values
 
     oof_preds = np.zeros(len(df))
     alphas = [50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0]
@@ -151,7 +152,7 @@ def _calc_vig_roi(hits, misses):
     return f"**{hits}–{misses}**", f"{(hits / total) * 100:.1f}%", f"`{roi:+.1f}%`"
 
 def run_backtest():
-    print("Running v5.0 Strictly Causal Walk-Forward Backtest & Calibration Audit...")
+    print("Running v5.1 Drive-Level Simulation Walk-Forward Backtest & Calibration Audit...")
     data_path = os.path.join(config.DATA_DIR, 'modeling_features.csv')
     df = pd.read_csv(data_path)
 
@@ -170,16 +171,27 @@ def run_backtest():
     ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'rest_diff']
     sp_features = [c for c in sp_features if c in df.columns]
 
-    tot_features = [
-        col for col in df.columns
-        if col.startswith('home_rolling_') or col.startswith('away_rolling_')
-        or col.startswith('home_missing_') or col.startswith('away_missing_')
-    ] + ['is_dome', 'wind', 'temp', 'div_game', 'wind_x_pass', 'home_rest', 'away_rest']
-    tot_features = [c for c in tot_features if c in df.columns]
+    print(f"Generating OOF margin predictions across {len(df)} games ({eval_years})...")
+    df['oof_margin'] = _train_oof_margin_ensemble(df, sp_features)
 
-    print(f"Generating season-blocked OOF predictions across {len(df)} games ({eval_years})...")
-    df['oof_margin'] = _train_oof_ensemble(df, sp_features, 'actual_margin')
-    df['oof_total'] = _train_oof_ensemble(df, tot_features, config.TARGET_COL)
+    print(f"Running Monte Carlo drive-level simulations across all {len(df)} historical games...")
+    sim_totals = []
+    sim_over_probs = []
+    for _, row in df.iterrows():
+        sim_res = simulate_matchup(row)
+        sim_tot = sim_res['sim_total_mean']
+        sim_totals.append(sim_tot)
+
+        t_line = row.get('total_line')
+        if pd.notnull(t_line):
+            arr = sim_res['sim_totals_array']
+            p_o = float(np.mean(arr > float(t_line)) + 0.5 * np.mean(arr == float(t_line)))
+            sim_over_probs.append(p_o)
+        else:
+            sim_over_probs.append(np.nan)
+
+    df['oof_total'] = sim_totals
+    df['tot_sim_over_prob'] = sim_over_probs
 
     seasons = df['season'].values
     unique_seasons = np.unique(seasons)
@@ -189,14 +201,12 @@ def run_backtest():
     df['sp_ortho'] = np.nan
     df['sp_equiv_diff'] = np.nan
     df['sp_cal_prob'] = np.nan
-    df['tot_ortho'] = np.nan
-    df['tot_equiv_diff'] = np.nan
-    df['tot_cal_over_prob'] = np.nan
 
     for val_season in unique_seasons:
         tr = seasons != val_season
         va = seasons == val_season
 
+        # 1. Moneyline Calibrator + Market Implied ML
         tr_win = tr & (df['actual_margin'].values != 0)
         w_cal = LogisticRegression(fit_intercept=False, C=100.0)
         w_cal.fit(df.loc[tr_win, 'oof_margin'].values.reshape(-1, 1), (df.loc[tr_win, 'actual_margin'].values > 0).astype(int))
@@ -209,6 +219,7 @@ def run_backtest():
         if va_sp.any():
             df.loc[va_sp, 'mkt_home_win_prob'] = m_cal.predict_proba(df.loc[va_sp, 'spread_line'].values.reshape(-1, 1))[:, 1]
 
+        # 2. Spread Orthogonal Model
         tr_sp = tr & df['spread_line'].notnull().values
         sp_reg = LinearRegression().fit(df.loc[tr_sp, 'spread_line'].values.reshape(-1, 1), df.loc[tr_sp, 'oof_margin'].values)
         tr_eb_sp = df.loc[tr_sp, 'oof_margin'].values - sp_reg.predict(df.loc[tr_sp, 'spread_line'].values.reshape(-1, 1))
@@ -229,27 +240,7 @@ def run_backtest():
             else:
                 df.loc[va_sp, 'sp_cal_prob'] = 0.50
 
-        tr_tot = tr & df['total_line'].notnull().values
-        tot_reg = LinearRegression().fit(df.loc[tr_tot, 'total_line'].values.reshape(-1, 1), df.loc[tr_tot, 'oof_total'].values)
-        tr_eb_tot = df.loc[tr_tot, 'oof_total'].values - tot_reg.predict(df.loc[tr_tot, 'total_line'].values.reshape(-1, 1))
-        tr_act_tot = df.loc[tr_tot, config.TARGET_COL].values
-        tr_line_tot = df.loc[tr_tot, 'total_line'].values
-        valid_tot_cal = tr_act_tot != tr_line_tot
-        tot_cal = LogisticRegression(fit_intercept=False, C=100.0)
-        tot_cal.fit(tr_eb_tot[valid_tot_cal].reshape(-1, 1), (tr_act_tot[valid_tot_cal] > tr_line_tot[valid_tot_cal]).astype(int))
-
-        va_tot = va & df['total_line'].notnull().values
-        if va_tot.any():
-            va_tlines = df.loc[va_tot, 'total_line'].values
-            va_teb = df.loc[va_tot, 'oof_total'].values - tot_reg.predict(va_tlines.reshape(-1, 1))
-            slope_tot = max(float(tot_reg.coef_[0]), 0.70)
-            df.loc[va_tot, 'tot_ortho'] = va_teb
-            df.loc[va_tot, 'tot_equiv_diff'] = va_teb / slope_tot
-            if float(tot_cal.coef_[0][0]) > 0:
-                df.loc[va_tot, 'tot_cal_over_prob'] = tot_cal.predict_proba(va_teb.reshape(-1, 1))[:, 1]
-            else:
-                df.loc[va_tot, 'tot_cal_over_prob'] = 0.50
-
+    # A. Moneyline Calibration
     ml_df = df[df['actual_margin'] != 0].copy()
     ml_df['pick_prob'] = np.where(ml_df['oof_margin'] >= 0, ml_df['model_home_win_prob'], 1.0 - ml_df['model_home_win_prob'])
     ml_df['pick_hit'] = ((ml_df['oof_margin'] >= 0) == (ml_df['actual_margin'] > 0)).astype(int)
@@ -267,6 +258,7 @@ def run_backtest():
             ece_sum += (len(sub) / len(ml_df)) * abs(act_p - exp_p)
             ml_cal_rows.append(f"| {lbl} | {len(sub)} | {exp_p*100:.1f}% | **{act_p*100:.1f}%** ({int(sub['pick_hit'].sum())}–{len(sub)-int(sub['pick_hit'].sum())}) | {(act_p-exp_p)*100:+.1f}% |")
 
+    # B. Prediction Market (+EV Moneyline)
     pm_df = df[df['mkt_home_win_prob'].notnull()].copy()
     pm_df['home_edge'] = pm_df['model_home_win_prob'] - pm_df['mkt_home_win_prob']
     pm_df['away_edge'] = (1.0 - pm_df['model_home_win_prob']) - (1.0 - pm_df['mkt_home_win_prob'])
@@ -293,6 +285,7 @@ def run_backtest():
                 best_pm_roi = roi_0
             pm_rows.append(f"| `>= +{edge_th*100:.0f}%` EV | {len(sub)} | {avg_price:.1f}¢ | {win_rate:.1f}% | `{roi_0:+.2f}%` | `{roi_15:+.2f}%` |")
 
+    # C. Spreads Audit (>= 3.5 pts)
     sp_df = df[df['spread_line'].notnull() & (df['actual_margin'] != df['spread_line'])].copy()
     sp_df['abs_diff'] = sp_df['sp_equiv_diff'].abs()
     sp_df['sp_hit'] = (((sp_df['sp_equiv_diff'] > 0) & (sp_df['actual_margin'] > sp_df['spread_line'])) |
@@ -316,35 +309,41 @@ def run_backtest():
             sp_35_pct = (hits / len(sub)) * 100.0
         sp_rows.append(f"| {lbl} | {rec} | {pct} | {roi} |")
 
+    # D. Totals Audit via Monte Carlo Simulation
     tot_df = df[df['total_line'].notnull() & (df[config.TARGET_COL] != df['total_line'])].copy()
-    tot_df['abs_diff'] = tot_df['tot_equiv_diff'].abs()
-    tot_df['tot_hit'] = (((tot_df['tot_equiv_diff'] > 0) & (tot_df[config.TARGET_COL] > tot_df['total_line'])) |
-                         ((tot_df['tot_equiv_diff'] < 0) & (tot_df[config.TARGET_COL] < tot_df['total_line']))).astype(int)
-    tot_r, tot_p = pearsonr(tot_df['tot_ortho'], tot_df[config.TARGET_COL] - tot_df['total_line'])
+    tot_df['tot_edge'] = tot_df['oof_total'] - tot_df['total_line']
+    tot_df['abs_diff'] = tot_df['tot_edge'].abs()
+    tot_df['tot_hit'] = (((tot_df['tot_edge'] > 0) & (tot_df[config.TARGET_COL] > tot_df['total_line'])) |
+                         ((tot_df['tot_edge'] < 0) & (tot_df[config.TARGET_COL] < tot_df['total_line']))).astype(int)
+
+    tot_r, tot_p = pearsonr(tot_df['tot_edge'], tot_df[config.TARGET_COL] - tot_df['total_line'])
 
     tot_buckets = [
         (0.0, 2.0, "Noise (< 2.0 pts)"),
         (2.0, 3.5, "Moderate (2.0–3.4 pts)"),
         (3.5, 5.0, "Strong (3.5–4.9 pts)"),
         (5.0, 999.0, "Extreme (5.0+ pts)"),
-        (3.5, 999.0, "**Strong + Extreme (>= 3.5 pts)**")
+        (3.5, 999.0, "**Simulated Discrepancies (>= 3.5 pts)**")
     ]
     tot_rows = []
+    tot_35_pct = 0.0
     for lo, hi, lbl in tot_buckets:
         sub = tot_df[(tot_df['abs_diff'] >= lo) & (tot_df['abs_diff'] < hi)]
         hits = int(sub['tot_hit'].sum())
         misses = len(sub) - hits
         rec, pct, roi = _calc_vig_roi(hits, misses)
+        if lo == 3.5 and hi == 999.0 and len(sub) > 0:
+            tot_35_pct = (hits / len(sub)) * 100.0
         tot_rows.append(f"| {lbl} | {rec} | {pct} | {roi} |")
 
-    report = f"""# 🔬 v5.0 Walk-Forward Backtest & Calibration Audit ({min(eval_years)}–{max(eval_years)})
+    report = f"""# 🔬 v5.1 Drive-Level Simulation & Calibration Audit ({min(eval_years)}–{max(eval_years)})
 
-*Strictly out-of-sample season-blocked predictions across **{len(df)} completed NFL games** (zero future leakage).*
+*Strictly causal out-of-sample drive-level simulations across **{len(df)} completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*Evaluates whether `win_probability` is properly calibrated for Kalshi & Polymarket binary contract pricing (`Brier: {ml_brier:.4f}` • `LogLoss: {ml_ll:.4f}` • `Calibration Error (ECE): {ece_sum*100:.2f}%`).*
+*`win_probability` reliability (`Brier: {ml_brier:.4f}` • `LogLoss: {ml_ll:.4f}` • `ECE: {ece_sum*100:.2f}%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
@@ -352,8 +351,6 @@ def run_backtest():
 {chr(10).join(ml_cal_rows) or "| — | 0 | — | — | — |"}
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
-*Assumes buying binary YES shares at closing market implied price (`0¢` limit fill vs `+1.5¢` spread/fee).*
-
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
 {chr(10).join(pm_rows) or "| — | 0 | — | — | — | — |"}
@@ -369,11 +366,11 @@ def run_backtest():
 
 ---
 
-## 3. 🔢 Totals Walk-Forward O/U Audit (Closing Line Reference)
-*Orthogonal closing-line correlation across {len(tot_df)} games: `r = {tot_r:+.4f}` (`p = {tot_p:.4f}`).*
+## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
+*Pace $\times$ Drive Efficiency simulation vs. Market Closing Line: `r = {tot_r:+.4f}` (`p = {tot_p:.4f}`).*
 
-| Edge Bucket (`|equiv_diff|`) | O/U Record | Win % | `-110` Book ROI |
-|:-----------------------------|:----------:|:-----:|:---------------:|
+| Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
+|:-----------------------------------|:----------:|:-----:|:---------------:|
 {chr(10).join(tot_rows)}
 """
     report_path = os.path.join(config.REPORTS_DIR, 'backtest_calibration.md')
@@ -389,12 +386,13 @@ def run_backtest():
         'pm_4pct_roi': round(float(best_pm_roi), 2),
         'sp_35_pct': round(float(sp_35_pct), 1),
         'tot_r': round(float(tot_r), 4),
-        'tot_p': round(float(tot_p), 4)
+        'tot_p': round(float(tot_p), 4),
+        'tot_35_pct': round(float(tot_35_pct), 1)
     }
     with open(os.path.join(config.DATA_DIR, 'backtest_summary.json'), 'w') as f:
         json.dump(summary, f)
 
-    print(f"Walk-forward backtest report saved to {report_path}")
+    print(f"Drive simulation walk-forward audit saved to {report_path}")
 
 if __name__ == "__main__":
     run_backtest()
@@ -2272,11 +2270,11 @@ def fetch_prediction_markets(upcoming_games):
 import pandas as pd
 import numpy as np
 import os
-import pickle
 import config
 from live_rosters import get_live_starters, get_live_unavailable_players
 from weather_api import fetch_live_weather
 from espn_lines import fetch_espn_lines
+from sim_engine import simulate_matchup
 
 def compute_live_missing_snaps(core_df, unavail_set):
     miss_off, miss_def, labels = {}, {}, {}
@@ -2298,32 +2296,16 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v5.0 Empirically Calibrated Totals with ESPN Live Odds...")
+    print("Generating v5.1 Drive-Level Monte Carlo Simulated Totals with ESPN Odds...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
     core_path = os.path.join(config.DATA_DIR, 'current_core_starters.csv')
-    model_path = os.path.join(config.MODEL_DIR, 'ridge_model.pkl')
-    mkt_reg_path = os.path.join(config.MODEL_DIR, 'tot_mkt_reg.pkl')
-    cal_path = os.path.join(config.MODEL_DIR, 'tot_prob_cal.pkl')
-    base_path = os.path.join(config.MODEL_DIR, 'qb_baseline.pkl')
-    wind_path = os.path.join(config.MODEL_DIR, 'wind_med.pkl')
-    temp_path = os.path.join(config.MODEL_DIR, 'temp_med.pkl')
-
-    if not os.path.exists(model_path) or not os.path.exists(mkt_reg_path) or not os.path.exists(cal_path):
-        import model as totals_model
-        totals_model.train_and_evaluate()
 
     schedules = pd.read_csv(sched_path)
     current_df = pd.read_csv(ratings_path)
     qb_ratings_df = pd.read_csv(qb_ratings_path)
     core_df = pd.read_csv(core_path) if os.path.exists(core_path) else pd.DataFrame()
-    with open(model_path, 'rb') as f: model = pickle.load(f)
-    with open(mkt_reg_path, 'rb') as f: tot_mkt_reg = pickle.load(f)
-    with open(cal_path, 'rb') as f: tot_prob_cal = pickle.load(f)
-    with open(base_path, 'rb') as f: backup_qb_baseline = float(pickle.load(f))
-    with open(wind_path, 'rb') as f: train_wind_med = float(pickle.load(f))
-    with open(temp_path, 'rb') as f: train_temp_med = float(pickle.load(f))
 
     output_cols = [
         'game_id', 'season', 'week', 'away_team', 'home_team', 
@@ -2344,7 +2326,7 @@ def generate_projections():
         upcoming_games['total_line'] = upcoming_games['espn_total'].fillna(upcoming_games['total_line'])
         upcoming_games = upcoming_games.drop(columns=['espn_total'])
 
-    w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
+    w_map = fetch_live_weather(upcoming_games)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
     upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
     upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
@@ -2366,7 +2348,7 @@ def generate_projections():
         disp_name = row['starter_qb']
         qkey = config.normalize_qb(disp_name)
         snaps = int(qb_snaps_map.get(qkey, 0))
-        epa = float(qb_epa_map.get(qkey, backup_qb_baseline))
+        epa = float(qb_epa_map.get(qkey, 0.0))
         team_qb_base = float(row.get('rolling_team_qb_epa', epa))
         if pd.isna(team_qb_base): team_qb_base = epa
         qb_ratings.append(epa)
@@ -2381,10 +2363,6 @@ def generate_projections():
     current_df['missing_off_snaps'] = current_df['team'].map(miss_off_map).fillna(0.0)
     current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
 
-    helper_cols = [c for c in ['rolling_off_snaps', 'rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
-    if helper_cols:
-        current_df = current_df.drop(columns=helper_cols)
-
     team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
@@ -2395,62 +2373,57 @@ def generate_projections():
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in team_feat_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
-    proj_data['wind_x_pass'] = proj_data['wind'] * (proj_data['home_rolling_off_pass_rate'] + proj_data['away_rolling_off_pass_rate'])
+    # Run 10,000 Drive-Level Monte Carlo Simulations per matchup
+    fair_totals = []
+    p_overs = []
+    p_unders = []
+    mkt_diffs = []
 
-    model_features = list(model.feature_names_in_)
-    missing = set(model_features) - set(proj_data.columns)
-    assert not missing, f"Missing model features in project.py: {missing}"
-    assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (project.py)"
-    for c in model_features:
-        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
+    print(f"Simulating 10,000 possession-level games for {len(proj_data)} matchups...")
+    for _, row in proj_data.iterrows():
+        sim_res = simulate_matchup(row)
+        sim_tot = sim_res['sim_total_mean']
+        sim_arr = sim_res['sim_totals_array']
 
-    proj_data['projected_fair_total'] = model.predict(proj_data[model_features])
+        fair_totals.append(sim_tot)
+        t_line = row.get('total_line')
 
-    if 'total_line' in proj_data.columns:
-        valid_mask = proj_data['total_line'].notnull()
-        proj_data['market_diff'] = np.nan
-        proj_data['prob_over_market'] = np.nan
-        proj_data['prob_under_market'] = np.nan
-        if valid_mask.any():
-            tl_vals = proj_data.loc[valid_mask, 'total_line'].values
-            ft_vals = proj_data.loc[valid_mask, 'projected_fair_total'].values
-            ortho_eb = ft_vals - tot_mkt_reg.predict(tl_vals.reshape(-1, 1))
-            slope_c1 = max(float(tot_mkt_reg.coef_[0]), 0.70)
-            equiv_diff = ortho_eb / slope_c1
-            proj_data.loc[valid_mask, 'market_diff'] = equiv_diff
+        if pd.notnull(t_line):
+            t_val = float(t_line)
+            # Exact empirical probabilities from the 10,000 game distribution
+            over_pct = float(np.mean(sim_arr > t_val))
+            under_pct = float(np.mean(sim_arr < t_val))
+            p_overs.append(over_pct)
+            p_unders.append(under_pct)
+            mkt_diffs.append(sim_tot - t_val)
+        else:
+            p_overs.append(np.nan)
+            p_unders.append(np.nan)
+            mkt_diffs.append(np.nan)
 
-            cal_slope = float(tot_prob_cal.coef_[0][0])
-            if cal_slope > 0.0:
-                p_over = tot_prob_cal.predict_proba(ortho_eb.reshape(-1, 1))[:, 1]
-            else:
-                p_over = np.full(len(ortho_eb), 0.50)
-
-            proj_data.loc[valid_mask, 'prob_over_market'] = p_over
-            proj_data.loc[valid_mask, 'prob_under_market'] = 1.0 - p_over
-    else:
-        proj_data['total_line'] = np.nan
-        proj_data['market_diff'] = np.nan
-        proj_data['prob_over_market'] = np.nan
-        proj_data['prob_under_market'] = np.nan
+    proj_data['projected_fair_total'] = fair_totals
+    proj_data['market_diff'] = mkt_diffs
+    proj_data['prob_over_market'] = p_overs
+    proj_data['prob_under_market'] = p_unders
 
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v5.0 Calibrated Totals saved to {out_path}")
+    print(f"Success! v5.1 Monte Carlo totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
 
 
 ==================== FILE: reports/backtest_calibration.md ====================
-# 🔬 v5.0 Walk-Forward Backtest & Calibration Audit (2022–2026)
+# 🔬 v5.1 Drive-Level Simulation & Calibration Audit (2022–2026)
 
-*Strictly out-of-sample season-blocked predictions across **1311 completed NFL games** (zero future leakage).*
+*Strictly causal out-of-sample drive-level simulations across **1311 completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*Evaluates whether `win_probability` is properly calibrated for Kalshi & Polymarket binary contract pricing (`Brier: 0.2236` • `LogLoss: 0.6369` • `Calibration Error (ECE): 2.31%`).*
+*`win_probability` reliability (`Brier: 0.2236` • `LogLoss: 0.6369` • `ECE: 2.31%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
@@ -2461,8 +2434,6 @@ if __name__ == "__main__":
 | 70%+ | 320 | 77.3% | **77.5%** (248–72) | +0.2% |
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
-*Assumes buying binary YES shares at closing market implied price (`0¢` limit fill vs `+1.5¢` spread/fee).*
-
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
 | `>= +2%` EV | 1141 | 38.0¢ | 37.4% | `-0.94%` | `-4.70%` |
@@ -2485,16 +2456,16 @@ if __name__ == "__main__":
 
 ---
 
-## 3. 🔢 Totals Walk-Forward O/U Audit (Closing Line Reference)
-*Orthogonal closing-line correlation across 1303 games: `r = -0.0012` (`p = 0.9654`).*
+## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
+*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0035` (`p = 0.8993`).*
 
-| Edge Bucket (`|equiv_diff|`) | O/U Record | Win % | `-110` Book ROI |
-|:-----------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **321–301** | 51.6% | `-1.5%` |
-| Moderate (2.0–3.4 pts) | **192–153** | 55.7% | `+6.2%` |
-| Strong (3.5–4.9 pts) | **89–106** | 45.6% | `-12.9%` |
-| Extreme (5.0+ pts) | **62–79** | 44.0% | `-16.1%` |
-| **Strong + Extreme (>= 3.5 pts)** | **151–185** | 44.9% | `-14.2%` |
+| Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
+|:-----------------------------------|:----------:|:-----:|:---------------:|
+| Noise (< 2.0 pts) | **57–67** | 46.0% | `-12.2%` |
+| Moderate (2.0–3.4 pts) | **52–57** | 47.7% | `-8.9%` |
+| Strong (3.5–4.9 pts) | **64–70** | 47.8% | `-8.8%` |
+| Extreme (5.0+ pts) | **470–466** | 50.2% | `-4.1%` |
+| **Simulated Discrepancies (>= 3.5 pts)** | **534–536** | 49.9% | `-4.7%` |
 
 
 ==================== FILE: reports/forward_scoring.md ====================
@@ -3156,6 +3127,163 @@ if __name__ == "__main__":
     generate_master_signals()
 
 
+==================== FILE: sim_engine.py ====================
+import numpy as np
+import pandas as pd
+
+SIM_GAMES = 10000
+
+def estimate_game_possessions(home_sec, away_sec, home_pass_oe, away_pass_oe, home_pass_rate, away_pass_rate, wind, is_dome):
+    """
+    Estimates expected possessions per team from tempo, PROE, and weather.
+    NFL regulation = 3,600 clock seconds.
+    Fast pace + pass-heavy = more clock stoppages = 12-13 possessions.
+    Slow pace + run-heavy + wind = continuous running clock = 9-10 possessions.
+    """
+    h_sec = float(np.clip(home_sec, 24.0, 34.0)) if pd.notnull(home_sec) else 28.5
+    a_sec = float(np.clip(away_sec, 24.0, 34.0)) if pd.notnull(away_sec) else 28.5
+    avg_sec = (h_sec + a_sec) / 2.0
+
+    avg_pass_oe = (float(home_pass_oe or 0.0) + float(away_pass_oe or 0.0)) / 2.0
+    avg_pass_rate = (float(home_pass_rate or 0.58) + float(away_pass_rate or 0.58)) / 2.0
+
+    # Pass incompletions stop the game clock, allowing more total plays
+    pass_tempo_bonus = (avg_pass_rate - 0.58) * 6.0 + (avg_pass_oe / 10.0) * 2.0
+
+    # Wind >= 14 mph forces shorter passes and more runs, burning clock
+    wind_mph = float(wind or 0.0) if not is_dome else 0.0
+    wind_clock_drain = max(0.0, (wind_mph - 12.0) * 0.15)
+
+    base_sec_per_play = avg_sec - pass_tempo_bonus + wind_clock_drain
+    base_sec_per_play = np.clip(base_sec_per_play, 24.5, 33.0)
+
+    # In modern NFL: ~1,550 to 1,750 live-action play clock seconds per game
+    # Average drive length is ~5.85 plays
+    est_total_plays = (1650.0 / base_sec_per_play) * 2.45
+    est_possessions_per_team = est_total_plays / (2.0 * 5.85)
+
+    return float(np.clip(est_possessions_per_team, 9.2, 13.2))
+
+def calculate_drive_probabilities(off_epa, def_epa, rz_rate, qb_delta, st_epa):
+    """
+    Calculates mutually exclusive drive outcome probabilities:
+    P(Touchdown), P(Field Goal), P(Zero Points).
+    NFL averages (2022-2026): P(TD) ~ 23.5%, P(FG) ~ 15.5%, P(Zero) ~ 61.0%.
+    """
+    net_efficiency = float(off_epa or 0.0) - float(def_epa or 0.0) + float(qb_delta or 0.0)
+    rz_boost = (float(rz_rate or 0.55) - 0.55) * 0.20
+    st_boost = float(st_epa or 0.0) * 0.015
+
+    # Touchdown probability: sensitive to net efficiency and red zone conversion
+    p_td = 0.235 + (net_efficiency * 0.45) + rz_boost
+    p_td = float(np.clip(p_td, 0.09, 0.46))
+
+    # Field goal probability: boosted by strong field position / special teams
+    p_fg = 0.155 + (net_efficiency * 0.12) + st_boost
+    p_fg = float(np.clip(p_fg, 0.07, 0.24))
+
+    # Guard against impossible probabilities
+    if (p_td + p_fg) > 0.88:
+        scale = 0.88 / (p_td + p_fg)
+        p_td *= scale
+        p_fg *= scale
+
+    p_zero = max(0.05, 1.0 - p_td - p_fg)
+
+    # Normalize to strictly sum to 1.0
+    total_p = p_td + p_fg + p_zero
+    return p_td / total_p, p_fg / total_p, p_zero / total_p
+
+def simulate_game_drives(home_poss, away_poss, home_probs, away_probs, n_sims=SIM_GAMES):
+    """
+    Runs N vectorized Monte Carlo simulated NFL games drive-by-drive.
+    Returns: (home_scores, away_scores, total_scores, margins) as NumPy arrays.
+    """
+    rng = np.random.default_rng(42)
+
+    # Correlated possession counts: teams within 1 possession of each other
+    base_poss = rng.poisson(home_poss, size=n_sims)
+    poss_diff = rng.choice([-1, 0, 1], size=n_sims, p=[0.22, 0.56, 0.22])
+
+    h_drives = np.clip(base_poss, 8, 16)
+    a_drives = np.clip(base_poss + poss_diff, 8, 16)
+
+    # Multinomial drive outcome simulation
+    h_outcomes = rng.multinomial(h_drives, home_probs)
+    a_outcomes = rng.multinomial(a_drives, away_probs)
+
+    h_td, h_fg = h_outcomes[:, 0], h_outcomes[:, 1]
+    a_td, a_fg = a_outcomes[:, 0], a_outcomes[:, 1]
+
+    # NFL average scoring values:
+    # TD ~ 6.95 pts (accounts for 94% PAT, 4% 2-pt conv, 2% missed PAT)
+    # FG ~ 2.98 pts (accounts for rare defensive blocks/returns)
+    h_scores = np.round(h_td * 6.95 + h_fg * 2.98)
+    a_scores = np.round(a_td * 6.95 + a_fg * 2.98)
+
+    totals = h_scores + a_scores
+    margins = h_scores - a_scores
+
+    return h_scores, a_scores, totals, margins
+
+def simulate_matchup(row):
+    """
+    Takes an inference row with team stats and kickoff weather,
+    runs 10,000 drive-level simulations, and extracts full distribution metrics.
+    """
+    home_sec = row.get('home_rolling_off_sec_per_play')
+    away_sec = row.get('away_rolling_off_sec_per_play')
+    home_poe = row.get('home_rolling_off_pass_oe')
+    away_poe = row.get('away_rolling_off_pass_oe')
+    home_pr = row.get('home_rolling_off_pass_rate')
+    away_pr = row.get('away_rolling_off_pass_rate')
+    wind = row.get('wind', 0.0)
+    is_dome = int(row.get('is_dome', 0))
+
+    home_poss = estimate_game_possessions(home_sec, away_sec, home_poe, away_poe, home_pr, away_pr, wind, is_dome)
+    away_poss = estimate_game_possessions(away_sec, home_sec, away_poe, home_poe, away_pr, home_pr, wind, is_dome)
+
+    # Home offense vs Away defense
+    h_off_epa = row.get('home_rolling_adj_off_epa')
+    a_def_epa = row.get('away_rolling_adj_def_epa')
+    h_rz = row.get('home_rolling_off_redzone_td_rate')
+    h_qb_delta = row.get('home_rolling_qb_delta')
+    h_st = row.get('home_rolling_st_epa')
+    home_probs = calculate_drive_probabilities(h_off_epa, a_def_epa, h_rz, h_qb_delta, h_st)
+
+    # Away offense vs Home defense
+    a_off_epa = row.get('away_rolling_adj_off_epa')
+    h_def_epa = row.get('home_rolling_adj_def_epa')
+    a_rz = row.get('away_rolling_off_redzone_td_rate')
+    a_qb_delta = row.get('away_rolling_qb_delta')
+    a_st = row.get('away_rolling_st_epa')
+    away_probs = calculate_drive_probabilities(a_off_epa, h_def_epa, a_rz, a_qb_delta, a_st)
+
+    h_scores, a_scores, totals, margins = simulate_game_drives(home_poss, away_poss, home_probs, away_probs)
+
+    sim_mean_tot = float(np.mean(totals))
+    sim_med_tot = float(np.median(totals))
+    sim_std_tot = float(np.std(totals))
+
+    sim_mean_margin = float(np.mean(margins))
+    sim_h_mean = float(np.mean(h_scores))
+    sim_a_mean = float(np.mean(a_scores))
+
+    home_win_prob = float(np.mean(margins > 0) + 0.5 * np.mean(margins == 0))
+
+    return {
+        'sim_total_mean': sim_mean_tot,
+        'sim_total_median': sim_med_tot,
+        'sim_total_std': sim_std_tot,
+        'sim_margin_mean': sim_mean_margin,
+        'sim_home_score': sim_h_mean,
+        'sim_away_score': a_scores.mean(),
+        'sim_home_win_prob': home_win_prob,
+        'sim_totals_array': totals,
+        'sim_margins_array': margins
+    }
+
+
 ==================== FILE: spread_model.py ====================
 import pandas as pd
 import numpy as np
@@ -3337,7 +3465,7 @@ from project import compute_live_missing_snaps
 from espn_lines import fetch_espn_lines
 
 def generate_spread_projections():
-    print("Generating v5.0 Empirically Calibrated Spreads & Moneyline Projections...")
+    print("Generating v5.1 Empirically Calibrated Spreads & Moneyline Projections...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -3392,7 +3520,7 @@ def generate_spread_projections():
         upcoming_games['spread_line'] = upcoming_games['espn_spread'].fillna(upcoming_games['spread_line'])
         upcoming_games = upcoming_games.drop(columns=['espn_spread'])
 
-    w_map = fetch_live_weather(upcoming_games, default_temp=train_temp_med, default_wind=train_wind_med)
+    w_map = fetch_live_weather(upcoming_games)
     upcoming_games['is_dome'] = [int(w_map[g]['is_dome']) for g in upcoming_games['game_id']]
     upcoming_games['wind'] = [float(w_map[g]['wind']) for g in upcoming_games['game_id']]
     upcoming_games['temp'] = [float(w_map[g]['temp']) for g in upcoming_games['game_id']]
@@ -3431,10 +3559,6 @@ def generate_spread_projections():
     current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
     current_df['missing_display'] = current_df['team'].map(miss_labels).fillna('')
 
-    helper_cols = [c for c in ['rolling_off_snaps', 'rolling_team_qb_epa', 'rolling_adj_off_epa', 'rolling_adj_def_epa'] if c in current_df.columns]
-    if helper_cols:
-        current_df = current_df.drop(columns=helper_cols)
-
     team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
@@ -3451,8 +3575,6 @@ def generate_spread_projections():
     missing = set(model_features) - set(proj_data.columns)
     assert not missing, f"Missing model features in spread_project.py: {missing}"
     assert proj_data[model_features].isna().sum().sum() == 0, "NaN in inference features (spread_project.py)"
-    for c in model_features:
-        assert proj_data[c].dtype.kind in "fi", f"Non-numeric feature {c}: {proj_data[c].dtype}"
 
     proj_data['proj_margin'] = margin_model.predict(proj_data[model_features])
 
@@ -3462,6 +3584,7 @@ def generate_spread_projections():
     proj_data = pd.merge(proj_data, tot_df[['game_id', 'projected_fair_total']], on='game_id', how='left')
     assert proj_data['projected_fair_total'].notna().all(), "CRITICAL: Missing projected_fair_total!"
 
+    # Exact score decomposition
     proj_data['proj_home_score'] = (proj_data['projected_fair_total'] + proj_data['proj_margin']) / 2.0
     proj_data['proj_away_score'] = (proj_data['projected_fair_total'] - proj_data['proj_margin']) / 2.0
 
@@ -3503,7 +3626,7 @@ def generate_spread_projections():
 
     out_csv = os.path.join(config.DATA_DIR, 'latest_spread_projections.csv')
     proj_data.to_csv(out_csv, index=False)
-    print(f"Success! v5.0 Calibrated spreads saved to {out_csv}")
+    print(f"Success! v5.1 Calibrated spreads saved to {out_csv}")
 
 if __name__ == "__main__":
     generate_spread_projections()

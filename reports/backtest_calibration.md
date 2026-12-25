@@ -1,11 +1,11 @@
-# 🔬 v5.0 Walk-Forward Backtest & Calibration Audit (2022–2026)
+# 🔬 v5.1 Drive-Level Simulation & Calibration Audit (2022–2026)
 
-*Strictly out-of-sample season-blocked predictions across **1311 completed NFL games** (zero future leakage).*
+*Strictly causal out-of-sample drive-level simulations across **1311 completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*Evaluates whether `win_probability` is properly calibrated for Kalshi & Polymarket binary contract pricing (`Brier: 0.2236` • `LogLoss: 0.6369` • `Calibration Error (ECE): 2.31%`).*
+*`win_probability` reliability (`Brier: 0.2236` • `LogLoss: 0.6369` • `ECE: 2.31%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
@@ -16,8 +16,6 @@
 | 70%+ | 320 | 77.3% | **77.5%** (248–72) | +0.2% |
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
-*Assumes buying binary YES shares at closing market implied price (`0¢` limit fill vs `+1.5¢` spread/fee).*
-
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
 | `>= +2%` EV | 1141 | 38.0¢ | 37.4% | `-0.94%` | `-4.70%` |
@@ -40,13 +38,13 @@
 
 ---
 
-## 3. 🔢 Totals Walk-Forward O/U Audit (Closing Line Reference)
-*Orthogonal closing-line correlation across 1303 games: `r = -0.0012` (`p = 0.9654`).*
+## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
+*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0035` (`p = 0.8993`).*
 
-| Edge Bucket (`|equiv_diff|`) | O/U Record | Win % | `-110` Book ROI |
-|:-----------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **321–301** | 51.6% | `-1.5%` |
-| Moderate (2.0–3.4 pts) | **192–153** | 55.7% | `+6.2%` |
-| Strong (3.5–4.9 pts) | **89–106** | 45.6% | `-12.9%` |
-| Extreme (5.0+ pts) | **62–79** | 44.0% | `-16.1%` |
-| **Strong + Extreme (>= 3.5 pts)** | **151–185** | 44.9% | `-14.2%` |
+| Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
+|:-----------------------------------|:----------:|:-----:|:---------------:|
+| Noise (< 2.0 pts) | **57–67** | 46.0% | `-12.2%` |
+| Moderate (2.0–3.4 pts) | **52–57** | 47.7% | `-8.9%` |
+| Strong (3.5–4.9 pts) | **64–70** | 47.8% | `-8.8%` |
+| Extreme (5.0+ pts) | **470–466** | 50.2% | `-4.1%` |
+| **Simulated Discrepancies (>= 3.5 pts)** | **534–536** | 49.9% | `-4.7%` |
