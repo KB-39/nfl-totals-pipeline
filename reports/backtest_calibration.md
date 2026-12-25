@@ -39,12 +39,12 @@
 ---
 
 ## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
-*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0057` (`p = 0.8379`).*
+*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0017` (`p = 0.9514`).*
 
 | Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
 |:-----------------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **250–225** | 52.6% | `+0.5%` |
-| Moderate (2.0–3.4 pts) | **158–152** | 51.0% | `-2.7%` |
-| Strong (3.5–4.9 pts) | **120–130** | 48.0% | `-8.4%` |
-| Extreme (5.0+ pts) | **130–139** | 48.3% | `-7.7%` |
-| **Simulated Discrepancies (>= 3.5 pts)** | **250–269** | 48.2% | `-8.0%` |
+| Noise (< 2.0 pts) | **243–255** | 48.8% | `-6.8%` |
+| Moderate (2.0–3.4 pts) | **166–178** | 48.3% | `-7.9%` |
+| Strong (3.5–4.9 pts) | **104–103** | 50.2% | `-4.1%` |
+| Extreme (5.0+ pts) | **126–129** | 49.4% | `-5.7%` |
+| **Simulated Discrepancies (>= 3.5 pts)** | **230–232** | 49.8% | `-5.0%` |
