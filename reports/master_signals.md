@@ -1,6 +1,6 @@
 # 🏈 NFL Quant Dashboard (v5.0 + Kalshi & Polymarket) — Week 16
 
-**Updated:** `Thu, Dec 24, 2026 • 07:16 PM CST` • **ESPN:** `16/16 Lines` • **Kalshi:** `16/16` • **Polymarket:** `10/16`
+**Updated:** `Thu, Dec 24, 2026 • 07:21 PM CST` • **ESPN:** `16/16 Lines` • **Kalshi:** `16/16` • **Polymarket:** `10/16`
 
 ---
 
@@ -9,8 +9,8 @@
 
 | Kickoff | Matchup | Contract | Model % | Kalshi ¢ | Polymarket ¢ | Best Edge |
 |:-------:|---------|:--------:|:-------:|:--------:|:------------:|:---------:|
+| `Thu 7:15p` | **HOU @ PHI** | 💎 **PHI YES** 🐶 | **51.2%** | `22¢` (+29.2%) | — | **+29.2%** (Kalshi) |
 | `Sun 3:05p` | **TEN @ LV** | 💎 **TEN YES** 🐶 | **66.0%** | `42¢` (+24.0%) | `41¢` (+25.0%) | **+25.0%** (Poly) |
-| `Thu 7:15p` | **HOU @ PHI** | 💎 **PHI YES** 🐶 | **51.2%** | `28¢` (+23.2%) | — | **+23.2%** (Kalshi) |
 | `Sat 3:30p` | **CIN @ IND** | 💎 **IND YES** 🐶 | **37.9%** | `23¢` (+14.9%) | — | **+14.9%** (Kalshi) |
 | `Sun 7:20p` | **JAX @ DAL** | 💎 **DAL YES** 🐶 | **46.7%** | `36¢` (+10.7%) | — | **+10.7%** (Kalshi) |
 | `Sun 12:00p` | **CLE @ BAL** | 💎 **CLE YES** 🐶 | **50.2%** | `41¢` (+9.2%) | `40¢` (+10.2%) | **+10.2%** (Poly) |
@@ -25,14 +25,14 @@
 ### 💎 Top Overall Discrepancies This Week
 | Market | Matchup | Pick | Market Price | Model Fair | Edge | Confidence |
 |:------:|---------|:----:|:------------:|:----------:|:----:|:----------:|
+| ML (PM) | **HOU @ PHI** | **PHI YES** 🐶 | `22¢` (Kalshi) | `51.2%` | **+29.2% EV** | 51.2% Win |
 | ML (PM) | **TEN @ LV** | **TEN YES** 🐶 | `41¢` (Poly) | `66.0%` | **+25.0% EV** | 66.0% Win |
-| ML (PM) | **HOU @ PHI** | **PHI YES** 🐶 | `28¢` (Kalshi) | `51.2%` | **+23.2% EV** | 51.2% Win |
-| TOTAL | **TEN @ LV** | **UNDER 51.5** | `51.5` | `35.3` | **+16.2 pts** | 86.3% Cal. Prob |
 | ML (PM) | **CIN @ IND** | **IND YES** 🐶 | `23¢` (Kalshi) | `37.9%` | **+14.9% EV** | 37.9% Win |
-| TOTAL | **CIN @ IND** | **UNDER 53.5** | `53.5` | `40.0` | **+13.5 pts** | 80.8% Cal. Prob |
 | SPREAD | **TEN @ LV** | **TEN +3.0** | `TEN +3.0` | `TEN -9.1` | **+12.1 pts** | 56.5% Cal. Cov |
-| TOTAL | **ARI @ NO** | **UNDER 44.5** | `44.5` | `33.3` | **+11.2 pts** | 79.6% Cal. Prob |
+| TOTAL | **CIN @ IND** | **UNDER 53.5** | `53.5` | `42.4` | **+11.1 pts** | 75.8% Cal. Prob |
 | ML (PM) | **JAX @ DAL** | **DAL YES** 🐶 | `36¢` (Kalshi) | `46.7%` | **+10.7% EV** | 46.7% Win |
+| ML (PM) | **CLE @ BAL** | **CLE YES** 🐶 | `40¢` (Poly) | `50.2%` | **+10.2% EV** | 50.2% Win |
+| ML (PM) | **TB @ ATL** | **ATL YES** 🐶 | `41¢` (Kalshi) | `50.8%` | **+9.8% EV** | 50.8% Win |
 
 ---
 
@@ -43,27 +43,26 @@
 |:-------:|---------|:----:|:----:|:----------:|:----:|:----------:|:-------------:|
 | `Sun 3:05p` | **TEN @ LV** | **TEN +3.0** | `TEN +3.0` | `TEN -9.1` | **+12.1 pts** | 56.5% | K: TEN +3.5 @56¢ / P: 36¢ |
 | `Fri 3:30p` | **BUF @ DEN** | **BUF -3.0** | `BUF -3.0` | `BUF -9.3` | **+6.3 pts** | 53.4% | K: BUF -3.5 @46¢ / P: 56¢ |
-| `Thu 7:15p` | **HOU @ PHI** | **PHI +6.5** | `PHI +6.5` | `PHI +1.2` | **+5.3 pts** | 52.8% | K: PHI +6.5 @51¢ |
+| `Thu 7:15p` | **HOU @ PHI** | **PHI +6.5** | `PHI +6.5` | `PHI +1.2` | **+5.3 pts** | 52.8% | K: PHI +6.5 @42¢ |
 | `Sun 12:00p` | **CLE @ BAL** | **CLE +3.0** | `CLE +3.0` | `CLE -1.8` | **+4.8 pts** | 52.6% | K: CLE +3.5 @56¢ / P: 36¢ |
 | `Sun 12:00p` | **ARI @ NO** | **NO -6.5** | `NO -6.5` | `NO -10.8` | **+4.3 pts** | 52.3% | K: NO -6.5 @50¢ / P: 88¢ |
 
 ### 🔢 Actionable Totals ($\ge 53\%$ Empirical OOF Calibrated)
 | Kickoff | Matchup | Pick | Book | Model Fair | Edge | Cal. Prob | PM / Weather |
 |:-------:|---------|:----:|:----:|:----------:|:----:|:---------:|:------------:|
-| `Sun 3:05p` | **TEN @ LV** | **UNDER 51.5** | `51.5` | `35.3` | **+16.2 pts** | 86.3% | K:U51.5@50¢ / P:U50.5@46¢ 🏟️  *(was 49.5 📈)* |
-| `Sat 3:30p` | **CIN @ IND** | **UNDER 53.5** | `53.5` | `40.0` | **+13.5 pts** | 80.8% | K:U53.5@51¢ 🌤️43°  *(was 51.5 📈)* |
-| `Sun 12:00p` | **ARI @ NO** | **UNDER 44.5** | `44.5` | `33.3` | **+11.2 pts** | 79.6% | K:U44.5@48¢ / P:U44.5@48¢ 🏟️  *(was 43.5 📈)* |
-| `Sun 12:00p` | **LAC @ MIA** | **UNDER 42.5** | `42.5` | `32.0` | **+10.5 pts** | 78.1% | P:U42.5@52¢ 🌤️78°  *(was 41.5 📈)* |
-| `Sun 7:20p` | **JAX @ DAL** | **UNDER 54.5** | `54.5` | `43.8` | **+10.7 pts** | 75.8% | K:U54.5@48¢ 🌤️54° |
-| `Sun 12:00p` | **TB @ ATL** | **UNDER 42.5** | `42.5` | `33.7` | **+8.8 pts** | 74.4% | K:U42.5@50¢ / P:U42.5@50¢ 🌤️49° 💨15  *(was 43.5 📉)* |
-| `Fri 3:30p` | **BUF @ DEN** | **UNDER 52.5** | `52.5` | `43.2` | **+9.3 pts** | 72.5% | K:U53.5@55¢ / P:U52.5@50¢ 🌤️57°  *(was 48.5 📈)* |
-| `Fri 7:15p` | **LA @ SEA** | **OVER 38.5** | `38.5` | `44.0` | **+5.5 pts** | 59.3% | — 🌤️42°  *(was 40.5 📉)* |
-| `Fri 12:00p` | **GB @ CHI** | **UNDER 48.5** | `48.5` | `45.4` | **+3.1 pts** | 60.8% | K:U48.5@52¢ / P:U48.5@52¢ 🥶27° 💨15  *(was 49.5 📉)* |
-| `Mon 7:15p` | **NYG @ DET** | **UNDER 50.5** | `50.5` | `47.0` | **+3.5 pts** | 60.5% | — 🏟️  *(was 49.5 📈)* |
-| `Sun 12:00p` | **CLE @ BAL** | **UNDER 41.5** | `41.5` | `39.3` | **+2.2 pts** | 59.1% | K:U41.5@51¢ / P:U40.5@48¢ 🌤️45°  *(was 42.5 📉)* |
-| `Sun 3:25p` | **SF @ KC** | **OVER 47.5** | `47.5` | `51.7` | **+4.2 pts** | 55.9% | K:O47.5@49¢ / P:O46.5@52¢ 🌤️48°  *(was 48.5 📉)* |
-| `Sun 12:00p` | **NE @ NYJ** | **UNDER 41.5** | `41.5` | `40.6` | **+0.9 pts** | 56.4% | P:U40.5@46¢ 🌤️46° |
-| `Thu 7:15p` | **HOU @ PHI** | **OVER 35.5** | `35.5` | `38.2` | **+2.7 pts** | 53.7% | K:O35.5@49¢ 🌧️64°  *(was 41.5 📉)* |
+| `Sat 3:30p` | **CIN @ IND** | **UNDER 53.5** | `53.5` | `42.4` | **+11.1 pts** | 75.8% | K:U53.5@51¢ 🌤️43°  *(was 51.5 📈)* |
+| `Sun 7:20p` | **JAX @ DAL** | **UNDER 54.5** | `54.5` | `46.0` | **+8.5 pts** | 71.7% | K:U54.5@48¢ 🌤️54° |
+| `Sun 12:00p` | **ARI @ NO** | **UNDER 44.5** | `44.5` | `37.6` | **+6.9 pts** | 70.3% | K:U44.5@48¢ / P:U44.5@48¢ 🏟️  *(was 43.5 📈)* |
+| `Sun 12:00p` | **TB @ ATL** | **UNDER 42.5** | `42.5` | `36.1` | **+6.4 pts** | 68.7% | K:U42.5@50¢ / P:U42.5@50¢ 🌤️49° 💨15  *(was 43.5 📉)* |
+| `Fri 3:30p` | **BUF @ DEN** | **UNDER 52.5** | `52.5` | `45.8` | **+6.7 pts** | 67.1% | K:U53.5@55¢ / P:U52.5@50¢ 🌤️57°  *(was 48.5 📈)* |
+| `Sat 7:00p` | **WAS @ MIN** | **UNDER 42.5** | `42.5` | `37.8` | **+4.7 pts** | 64.3% | K:U42.5@49¢ 🏟️  *(was 43.5 📉)* |
+| `Sun 12:00p` | **LAC @ MIA** | **UNDER 42.5** | `42.5` | `38.1` | **+4.4 pts** | 64.1% | P:U42.5@52¢ 🌤️78°  *(was 41.5 📈)* |
+| `Mon 7:15p` | **NYG @ DET** | **UNDER 50.5** | `50.5` | `46.0` | **+4.5 pts** | 62.5% | — 🏟️  *(was 49.5 📈)* |
+| `Sun 3:05p` | **TEN @ LV** | **UNDER 51.5** | `51.5` | `47.4` | **+4.1 pts** | 62.9% | K:U51.5@50¢ / P:U50.5@46¢ 🏟️  *(was 49.5 📈)* |
+| `Thu 7:15p` | **HOU @ PHI** | **OVER 35.5** | `35.5` | `41.2` | **+5.7 pts** | 60.9% | K:O35.5@44¢ 🌧️64°  *(was 41.5 📉)* |
+| `Sun 12:00p` | **NE @ NYJ** | **UNDER 41.5** | `41.5` | `39.4` | **+2.1 pts** | 59.6% | P:U40.5@46¢ 🌤️46° |
+| `Fri 12:00p` | **GB @ CHI** | **UNDER 48.5** | `48.5` | `47.7` | **+0.8 pts** | 55.8% | K:U48.5@52¢ / P:U48.5@52¢ 🥶27° 💨15  *(was 49.5 📉)* |
+| `Sun 3:25p` | **SF @ KC** | **UNDER 47.5** | `47.5` | `46.9` | **+0.6 pts** | 54.8% | K:U47.5@52¢ / P:U46.5@48¢ 🌤️48°  *(was 48.5 📉)* |
 
 ---
 
@@ -82,22 +81,22 @@
 
 | Kickoff & Weather | Matchup (QBs) | Projected Score | Winner | Spread | Total |
 |:------------------|:--------------|:---------------:|:------:|:------:|:-----:|
-| `Thu 7:15p` 🌧️64° 🚨 | HOU (C.Stroud) @ PHI (T.McKee) | HOU 18.9 - 19.3 PHI | 🐶 **PHI** (51%) | 💎 **PHI +6.5** | 👉 **OVER 35.5** |
-| `Fri 12:00p` 🥶27° 💨15 | GB (J.Love) @ CHI (C.Williams) | GB 21.2 - 24.1 CHI | 👉 **CHI** (60%) | ⚪ PASS | 💎 **UNDER 48.5** |
-| `Fri 3:30p` 🌤️57° 🚨 | BUF (J.Allen) @ DEN (B.Nix) | BUF 24.1 - 19.1 DEN | 👑 **BUF** (66%) | 💎 **BUF -3.0** | 💎 **UNDER 52.5** |
-| `Fri 7:15p` 🌤️42° | LA (M.Stafford) @ SEA (S.Darnold) | LA 20.1 - 23.9 SEA | 👑 **SEA** (63%) | ⚪ PASS | 💎 **OVER 38.5** |
-| `Sat 3:30p` 🌤️43° | CIN (J.Burrow) @ IND (A.Richardson) | CIN 21.8 - 18.2 IND | 👑 **CIN** (62%) | ⚪ PASS | 💎 **UNDER 53.5** |
-| `Sat 7:00p` 🏟️ | WAS (J.Daniels) @ MIN (K.Cousins) | WAS 19.1 - 23.8 MIN | 👑 **MIN** (66%) | ⚪ PASS | ⚪ PASS |
-| `Sun 12:00p` 🏟️ 🚨 | ARI (K.Slovis (Low Snaps)) @ NO (S.Rattler) | ARI 12.6 - 20.7 NO | 💎 **NO** (75%) | 🔥 **NO -6.5** | 💎 **UNDER 44.5** |
-| `Sun 12:00p` 🌤️40° 🚨 | CAR (B.Young) @ PIT (W.Howard (Low Snaps)) | CAR 22.5 - 20.4 PIT | 👉 **CAR** (57%) | ⚪ PASS | ⚪ PASS |
-| `Sun 12:00p` 🌤️45° | CLE (S.Sanders) @ BAL (J.Brissett) | CLE 19.7 - 19.6 BAL | 🐶 **CLE** (50%) | 🔥 **CLE +3.0** | 💎 **UNDER 41.5** |
-| `Sun 12:00p` 🌤️78° | LAC (J.Herbert) @ MIA (K.McCord) | LAC 17.1 - 14.9 MIA | 👉 **LAC** (57%) | ⚪ PASS | 💎 **UNDER 42.5** |
-| `Sun 12:00p` 🌤️46° | NE (T.DeVito) @ NYJ (G.Smith) | NE 18.4 - 22.2 NYJ | 👑 **NYJ** (63%) | ⚪ PASS | 🔥 **UNDER 41.5** |
-| `Sun 12:00p` 🌤️49° 💨15 | TB (B.Mayfield) @ ATL (D.Jones) | TB 16.7 - 17.0 ATL | 🐶 **ATL** (51%) | ⚪ PASS | 💎 **UNDER 42.5** |
-| `Sun 3:05p` 🏟️ | TEN (C.Ward) @ LV (F.Mendoza) | TEN 20.0 - 15.3 LV | 🐶 **TEN** (66%) | 💎 **TEN +3.0** | 💎 **UNDER 51.5** |
-| `Sun 3:25p` 🌤️48° | SF (B.Purdy) @ KC (P.Mahomes) | SF 27.2 - 24.5 KC | 👉 **SF** (59%) | ⚪ PASS | 🔥 **OVER 47.5** |
-| `Sun 7:20p` 🌤️54° | JAX (T.Lawrence) @ DAL (D.Prescott) | JAX 22.4 - 21.4 DAL | 👉 **JAX** (53%) | ⚪ PASS | 💎 **UNDER 54.5** |
-| `Mon 7:15p` 🏟️ | NYG (J.McCarthy) @ DET (J.Goff) | NYG 21.2 - 25.8 DET | 👑 **DET** (65%) | ⚪ PASS | 💎 **UNDER 50.5** |
+| `Thu 7:15p` 🌧️64° 🚨 | HOU (C.Stroud) @ PHI (T.McKee) | HOU 20.4 - 20.7 PHI | 🐶 **PHI** (51%) | 💎 **PHI +6.5** | 💎 **OVER 35.5** |
+| `Fri 12:00p` 🥶27° 💨15 | GB (J.Love) @ CHI (C.Williams) | GB 22.4 - 25.3 CHI | 👉 **CHI** (60%) | ⚪ PASS | 🔥 **UNDER 48.5** |
+| `Fri 3:30p` 🌤️57° 🚨 | BUF (J.Allen) @ DEN (B.Nix) | BUF 25.4 - 20.4 DEN | 👑 **BUF** (66%) | 💎 **BUF -3.0** | 💎 **UNDER 52.5** |
+| `Fri 7:15p` 🌤️42° | LA (M.Stafford) @ SEA (S.Darnold) | LA 18.0 - 21.9 SEA | 👑 **SEA** (63%) | ⚪ PASS | ⚪ PASS |
+| `Sat 3:30p` 🌤️43° | CIN (J.Burrow) @ IND (A.Richardson) | CIN 23.0 - 19.4 IND | 👑 **CIN** (62%) | ⚪ PASS | 💎 **UNDER 53.5** |
+| `Sat 7:00p` 🏟️ | WAS (J.Daniels) @ MIN (K.Cousins) | WAS 16.6 - 21.2 MIN | 👑 **MIN** (66%) | ⚪ PASS | 💎 **UNDER 42.5** |
+| `Sun 12:00p` 🏟️ 🚨 | ARI (K.Slovis (Low Snaps)) @ NO (S.Rattler) | ARI 14.8 - 22.9 NO | 💎 **NO** (75%) | 🔥 **NO -6.5** | 💎 **UNDER 44.5** |
+| `Sun 12:00p` 🌤️40° 🚨 | CAR (B.Young) @ PIT (W.Howard (Low Snaps)) | CAR 23.1 - 20.9 PIT | 👉 **CAR** (57%) | ⚪ PASS | ⚪ PASS |
+| `Sun 12:00p` 🌤️45° | CLE (S.Sanders) @ BAL (J.Brissett) | CLE 20.9 - 20.8 BAL | 🐶 **CLE** (50%) | 🔥 **CLE +3.0** | ⚪ PASS |
+| `Sun 12:00p` 🌤️78° | LAC (J.Herbert) @ MIA (K.McCord) | LAC 20.1 - 18.0 MIA | 👉 **LAC** (57%) | ⚪ PASS | 💎 **UNDER 42.5** |
+| `Sun 12:00p` 🌤️46° | NE (T.DeVito) @ NYJ (G.Smith) | NE 17.8 - 21.6 NYJ | 👑 **NYJ** (63%) | ⚪ PASS | 💎 **UNDER 41.5** |
+| `Sun 12:00p` 🌤️49° 💨15 | TB (B.Mayfield) @ ATL (D.Jones) | TB 17.9 - 18.1 ATL | 🐶 **ATL** (51%) | ⚪ PASS | 💎 **UNDER 42.5** |
+| `Sun 3:05p` 🏟️ | TEN (C.Ward) @ LV (F.Mendoza) | TEN 26.1 - 21.3 LV | 🐶 **TEN** (66%) | 💎 **TEN +3.0** | 💎 **UNDER 51.5** |
+| `Sun 3:25p` 🌤️48° | SF (B.Purdy) @ KC (P.Mahomes) | SF 24.7 - 22.1 KC | 👉 **SF** (59%) | ⚪ PASS | 👉 **UNDER 47.5** |
+| `Sun 7:20p` 🌤️54° | JAX (T.Lawrence) @ DAL (D.Prescott) | JAX 23.5 - 22.5 DAL | 👉 **JAX** (53%) | ⚪ PASS | 💎 **UNDER 54.5** |
+| `Mon 7:15p` 🏟️ | NYG (J.McCarthy) @ DET (J.Goff) | NYG 20.7 - 25.3 DET | 👑 **DET** (65%) | ⚪ PASS | 💎 **UNDER 50.5** |
 
 ---
 
