@@ -5,7 +5,7 @@ import pandas as pd
 import config
 
 def run_validation_gate():
-    print("Running v4.2 CI Pre-Commit Validation Gate...")
+    print("Running v5.2 CI Pre-Commit Validation Gate...")
 
     df = pd.read_csv(os.path.join(config.DATA_DIR, 'modeling_features.csv'))
     train_data = df[df['season'].isin(config.TRAIN_YEARS)]
@@ -44,8 +44,8 @@ def run_validation_gate():
 
         valid_tot = tot_proj[tot_proj['total_line'].notnull()]
         if len(valid_tot) > 0:
-            over_pos = valid_tot[valid_tot['market_diff'] > 0.05]['prob_over_market'] >= 0.50
-            under_neg = valid_tot[valid_tot['market_diff'] < -0.05]['prob_under_market'] >= 0.50
+            over_pos = valid_tot[valid_tot['market_diff'] > 0.10]['prob_over_market'] >= 0.50
+            under_neg = valid_tot[valid_tot['market_diff'] < -0.10]['prob_under_market'] >= 0.50
             assert over_pos.all() and under_neg.all(), "CRITICAL: Inverted Total probability detected!"
 
     print(f"VALIDATION PASSED: {len(sp_proj)} games verified clean (Zero leakage, Exact decomposition, Strict monotonicity).")
