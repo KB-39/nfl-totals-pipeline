@@ -2427,28 +2427,28 @@ if __name__ == "__main__":
 ==================== FILE: reports/backtest_calibration.md ====================
 # 🔬 v5.1 Drive-Level Simulation & Calibration Audit (2022–2026)
 
-*Strictly causal out-of-sample drive-level simulations across **1311 completed NFL games**.*
+*Strictly causal out-of-sample drive-level simulations across **1312 completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*`win_probability` reliability (`Brier: 0.2236` • `LogLoss: 0.6369` • `ECE: 2.31%`).*
+*`win_probability` reliability (`Brier: 0.2237` • `LogLoss: 0.6370` • `ECE: 2.39%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
 |:------------------:|:-----:|:------------:|:---------------:|:----------------:|
-| 50%–55% | 309 | 52.3% | **49.8%** (154–155) | -2.5% |
-| 55%–62% | 377 | 58.3% | **61.3%** (231–146) | +3.0% |
-| 62%–70% | 300 | 65.6% | **62.0%** (186–114) | -3.6% |
-| 70%+ | 320 | 77.3% | **77.5%** (248–72) | +0.2% |
+| 50%–55% | 313 | 52.4% | **48.9%** (153–160) | -3.5% |
+| 55%–62% | 369 | 58.2% | **61.2%** (226–143) | +3.0% |
+| 62%–70% | 308 | 65.6% | **62.7%** (193–115) | -2.9% |
+| 70%+ | 317 | 77.4% | **77.3%** (245–72) | -0.1% |
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
-| `>= +2%` EV | 1141 | 38.0¢ | 37.4% | `-0.94%` | `-4.70%` |
-| `>= +4%` EV | 983 | 36.9¢ | 36.4% | `-0.76%` | `-4.64%` |
-| `>= +6%` EV | 828 | 35.9¢ | 35.0% | `-1.85%` | `-5.79%` |
-| `>= +8%` EV | 658 | 35.6¢ | 36.2% | `+2.52%` | `-1.63%` |
+| `>= +2%` EV | 1150 | 37.8¢ | 37.6% | `-0.24%` | `-4.04%` |
+| `>= +4%` EV | 987 | 36.7¢ | 36.1% | `-1.27%` | `-5.14%` |
+| `>= +6%` EV | 832 | 35.8¢ | 35.0% | `-1.67%` | `-5.63%` |
+| `>= +8%` EV | 657 | 35.6¢ | 35.8% | `+1.46%` | `-2.64%` |
 
 ---
 
@@ -2457,24 +2457,24 @@ if __name__ == "__main__":
 
 | Edge Bucket (`|equiv_diff|`) | ATS Record | Win % | `-110` Book ROI |
 |:-----------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **236–211** | 52.8% | `+0.8%` |
-| Moderate (2.0–3.4 pts) [FILTERED] | **147–138** | 51.6% | `-1.5%` |
-| Strong (3.5–4.9 pts) | **107–117** | 47.8% | `-8.8%` |
-| Extreme (5.0+ pts) | **170–149** | 53.3% | `+1.7%` |
-| **ALL ACTIONABLE (>= 3.5 pts)** | **277–266** | 51.0% | `-2.6%` |
+| Noise (< 2.0 pts) | **240–202** | 54.3% | `+3.7%` |
+| Moderate (2.0–3.4 pts) [FILTERED] | **157–142** | 52.5% | `+0.2%` |
+| Strong (3.5–4.9 pts) | **101–112** | 47.4% | `-9.5%` |
+| Extreme (5.0+ pts) | **172–150** | 53.4% | `+2.0%` |
+| **ALL ACTIONABLE (>= 3.5 pts)** | **273–262** | 51.0% | `-2.6%` |
 
 ---
 
 ## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
-*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0065` (`p = 0.8135`).*
+*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0057` (`p = 0.8379`).*
 
 | Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
 |:-----------------------------------|:----------:|:-----:|:---------------:|
 | Noise (< 2.0 pts) | **250–225** | 52.6% | `+0.5%` |
 | Moderate (2.0–3.4 pts) | **158–152** | 51.0% | `-2.7%` |
 | Strong (3.5–4.9 pts) | **120–130** | 48.0% | `-8.4%` |
-| Extreme (5.0+ pts) | **130–138** | 48.5% | `-7.4%` |
-| **Simulated Discrepancies (>= 3.5 pts)** | **250–268** | 48.3% | `-7.9%` |
+| Extreme (5.0+ pts) | **130–139** | 48.3% | `-7.7%` |
+| **Simulated Discrepancies (>= 3.5 pts)** | **250–269** | 48.2% | `-8.0%` |
 
 
 ==================== FILE: reports/forward_scoring.md ====================
@@ -2482,30 +2482,31 @@ if __name__ == "__main__":
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 9.43)* | **50–25** | 66.7% |
+| **All Outright Winners** *(Margin MAE: 9.36)* | **50–26** | 65.8% |
 | 💎 **Heavy Favs (70%+ Win Prob)** | **17–7** | 70.8% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **14–4** | 77.8% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **13–8** | 61.9% |
-| 🐶 **Underdog Outright Flips** | **6–6** | 50.0% |
-| **Actionable Spreads ($\ge 3.5$ pts)** | **14–13** | 51.9% |
+| 🐶 **Underdog Outright Flips** | **6–7** | 46.2% |
+| **Actionable Spreads ($\ge 3.5$ pts)** | **15–13** | 53.6% |
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **9–8** | 52.9% |
-| 🔥 **Strong Spreads (3.5–4.9 pts)** | **5–5** | 50.0% |
+| 🔥 **Strong Spreads (3.5–4.9 pts)** | **6–5** | 54.5% |
 | ⚪ **Moderate Spreads (2.0–3.4 pts) [Filtered]** | **2–13** | 13.3% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.51)* | **23–31** | 42.6% |
-| 💎 **High-Conviction Totals ($\ge 58\%$)** | **11–14** | 44.0% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.40)* | **24–31** | 43.6% |
+| 💎 **High-Conviction Totals ($\ge 58\%$)** | **12–14** | 46.2% |
 | 🔥 **Solid Totals (55%–57%)** | **3–6** | 33.3% |
 | 👉 **Moderate Totals (53%–54%)** | **9–11** | 45.0% |
 
 
 ### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*
 - **Opening Spreads ($\ge 3.5$ pts):** **4–3** (57.1%)
-- **Opening Totals ($\ge 53\%$):** **10–13** (43.5%)
-- **Closing Line Value (CLV):** `+0.02 pts` avg line move (9/30 beat closing line)
+- **Opening Totals ($\ge 53\%$):** **11–13** (45.8%)
+- **Closing Line Value (CLV):** `+0.21 pts` avg line move (10/31 beat closing line)
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Actionable Spreads (>=3.5) | Totals Calls |
 |:----:|:-----:|:----------------:|:---------------------------:|:------------:|
+| Week 16 | 1 | **0–1** (0%) | 1–0 | 1–0 |
 | Week 15 | 16 | **8–7** (53%) | 1–4 | 4–5 |
 | Week 14 | 15 | **10–5** (67%) | 4–0 | 2–9 |
 | Week 13 | 14 | **10–4** (71%) | 2–3 | 6–7 |
@@ -2517,6 +2518,7 @@ if __name__ == "__main__":
 
 | Wk | Matchup | Projected | Actual Final | Winner | Spread | Total |
 |:--:|---------|:---------:|:------------:|:------:|:------:|:-----:|
+| Wk 16 | HOU @ PHI | HOU 16.5-16.9 PHI | **HOU 17-13 PHI** | ❌ 🐶PHI | ✅ 🔥PHI +6.0 | ✅ 💎U 35.5 |
 | Wk 15 | ATL @ WAS | ATL 18.3-24.2 WAS | **ATL 22-21 WAS** | ❌ WAS | ⚪ PASS | ✅ 👉U 43.5 |
 | Wk 15 | BAL @ PIT | BAL 17.2-23.9 PIT | **BAL 13-13 PIT** | ➖ TIE | ❌ 💎PIT -2.5 | ⚪ PASS |
 | Wk 15 | CHI @ BUF | CHI 20.9-25.6 BUF | **CHI 28-34 BUF** | ✅ BUF | ⚪ PASS | ❌ 🔥U 56.5 |
@@ -2532,24 +2534,23 @@ if __name__ == "__main__":
 | Wk 15 | NO @ TB | NO 19.0-23.5 TB | **NO 32-20 TB** | ❌ TB | ⚪ PASS | ❌ 👉U 43.5 |
 | Wk 15 | NYJ @ ARI | NYJ 22.0-20.3 ARI | **NYJ 35-14 ARI** | ✅ NYJ | ⚪ PASS | ❌ 👉U 43.5 |
 | Wk 15 | SEA @ PHI | SEA 24.8-17.2 PHI | **SEA 25-17 PHI** | ✅ SEA | ⚪ PASS | ⚪ PASS |
-| Wk 15 | SF @ LAC | SF 30.7-20.5 LAC | **SF 31-21 LAC** | ✅ SF | ❌ 💎SF -10.5 | ✅ 🔥O 50.5 |
 
 
 ==================== FILE: reports/model_evaluation.md ====================
 # v5.0 Totals Model & Orthogonal Alpha Evaluation
 
-## Raw Football Accuracy (2026 Holdout: 224 games)
+## Raw Football Accuracy (2026 Holdout: 225 games)
 | Model | RMSE |
 |-------|:----:|
-| **Naive Baseline** | 14.4252 |
+| **Naive Baseline** | 14.4268 |
 | **v5.0 Learned Ensemble** (`alpha=1000.0`, Ridge `1.00` / GBT `0.00`) | **14.1815** |
-| **Market Closing Total (Reference)** | 13.2584 |
+| **Market Closing Total (Reference)** | 13.2340 |
 
 ## 🔬 Orthogonal Market Alpha Test (`e_B = Proj - E[Proj | Market_Line]`)
 | Sample | Pearson `r` | `p-value` | All Games O/U | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF (1079 games)** | `+0.0302` | `0.3219` | **557–522** (51.6%) | **268–247** (52.0%) |
-| **2026 Holdout (224 games)** | `-0.1201` | `0.0728` | **109–115** (48.7%) | **49–53** (48.0%) |
+| **2026 Holdout (225 games)** | `-0.1231` | `0.0654` | **109–116** (48.4%) | **49–54** (47.6%) |
 
 - **Calibrator Logit Slope:** `+0.0079` (✅ Positive Signal)
 
@@ -2557,18 +2558,18 @@ if __name__ == "__main__":
 ==================== FILE: reports/spread_model_evaluation.md ====================
 # v5.0 Direct Margin & Orthogonal ATS Alpha Evaluation
 
-## Raw Football Performance (2026 Holdout: 224 games)
+## Raw Football Performance (2026 Holdout: 225 games)
 | Benchmark | Winner Accuracy | Win Prob Brier | Margin MAE |
 |-----------|:---------------:|:--------------:|:----------:|
-| **Naive Mean Baseline** | — | — | 10.79 pts |
-| **v5.0 Learned Ensemble** (`alpha=500.0`, `1.00` / `0.00`) | **63.1%** | 0.2229 | **9.84 pts** |
-| **Market Closing Spread (Reference)** | 67.1% | 0.2123 | 9.40 pts |
+| **Naive Mean Baseline** | — | — | 10.77 pts |
+| **v5.0 Learned Ensemble** (`alpha=500.0`, `1.00` / `0.00`) | **62.8%** | 0.2231 | **9.81 pts** |
+| **Market Closing Spread (Reference)** | 67.3% | 0.2117 | 9.37 pts |
 
 ## 🔬 Orthogonal ATS Alpha Test (`e_B = Margin_Proj - E[Margin_Proj | Spread_Line]`)
 | Sample | Pearson `r` | `p-value` | All Games ATS | Strong `|e_B| >= 1.5` |
 |--------|:-----------:|:---------:|:-------------:|:---------------------:|
 | **2022–2025 OOF (1058 games)** | `+0.0287` | `0.3505` | **550–508** (52.0%) | **328–298** (52.4%) |
-| **2026 Holdout (217 games)** | `+0.0511` | `0.4541` | **108–109** (49.8%) | **61–67** (47.7%) |
+| **2026 Holdout (218 games)** | `+0.0522` | `0.4432` | **109–109** (50.0%) | **62–67** (48.1%) |
 
 - **ATS Calibrator Logit Slope:** `+0.0332` (✅ Positive Signal)
 
