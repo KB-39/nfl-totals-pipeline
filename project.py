@@ -27,7 +27,7 @@ def compute_live_missing_snaps(core_df, unavail_set):
     return miss_off, miss_def, labels
 
 def generate_projections():
-    print("Generating v5.1 Drive-Level Monte Carlo Simulated Totals with ESPN Odds...")
+    print("Generating v5.2 Calibrated Drive-Level Monte Carlo Totals...")
     sched_path = os.path.join(config.DATA_DIR, 'schedules.csv')
     ratings_path = os.path.join(config.DATA_DIR, 'current_team_ratings.csv')
     qb_ratings_path = os.path.join(config.DATA_DIR, 'current_qb_ratings.csv')
@@ -94,6 +94,7 @@ def generate_projections():
     current_df['missing_off_snaps'] = current_df['team'].map(miss_off_map).fillna(0.0)
     current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
 
+    # Retain rolling_adj_off_epa and rolling_adj_def_epa so simulation has accurate team EPA
     team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
@@ -104,7 +105,6 @@ def generate_projections():
     proj_data = proj_data.rename(columns={col: f"away_{col}" for col in team_feat_cols})
     proj_data = proj_data.rename(columns={'qb_display': 'away_qb_display', 'qb_snaps': 'away_qb_snaps'})
 
-    # Run 10,000 Drive-Level Monte Carlo Simulations per matchup
     fair_totals = []
     p_overs = []
     p_unders = []
@@ -121,9 +121,9 @@ def generate_projections():
 
         if pd.notnull(t_line):
             t_val = float(t_line)
-            # Exact empirical probabilities from the 10,000 game distribution
-            over_pct = float(np.mean(sim_arr > t_val))
-            under_pct = float(np.mean(sim_arr < t_val))
+            # Push ties split evenly to preserve exact directionality
+            over_pct = float(np.mean(sim_arr > t_val) + 0.5 * np.mean(sim_arr == t_val))
+            under_pct = 1.0 - over_pct
             p_overs.append(over_pct)
             p_unders.append(under_pct)
             mkt_diffs.append(sim_tot - t_val)
@@ -140,7 +140,7 @@ def generate_projections():
     final_projections = proj_data[output_cols].round(4)
     out_path = os.path.join(config.DATA_DIR, 'latest_projections.csv')
     final_projections.to_csv(out_path, index=False)
-    print(f"Success! v5.1 Monte Carlo totals saved to {out_path}")
+    print(f"Success! v5.2 Calibrated Totals saved to {out_path}")
 
 if __name__ == "__main__":
     generate_projections()
