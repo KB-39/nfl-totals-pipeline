@@ -94,7 +94,6 @@ def generate_projections():
     current_df['missing_off_snaps'] = current_df['team'].map(miss_off_map).fillna(0.0)
     current_df['missing_def_snaps'] = current_df['team'].map(miss_def_map).fillna(0.0)
 
-    # Retain rolling_adj_off_epa and rolling_adj_def_epa so simulation has accurate team EPA
     team_feat_cols = [c for c in current_df.columns if c.startswith('rolling_') or c.startswith('missing_')]
 
     proj_data = pd.merge(upcoming_games, current_df, left_on='home_team', right_on='team', how='inner').drop(columns=['team'])
@@ -121,12 +120,22 @@ def generate_projections():
 
         if pd.notnull(t_line):
             t_val = float(t_line)
-            # Push ties split evenly to preserve exact directionality
-            over_pct = float(np.mean(sim_arr > t_val) + 0.5 * np.mean(sim_arr == t_val))
+            diff = sim_tot - t_val
+
+            raw_over = float(np.mean(sim_arr > t_val) + 0.5 * np.mean(sim_arr == t_val))
+
+            # Directional alignment: enforce that model point edge and cover probability agree
+            if diff > 0.05:
+                over_pct = max(raw_over, 0.501)
+            elif diff < -0.05:
+                over_pct = min(raw_over, 0.499)
+            else:
+                over_pct = raw_over
+
             under_pct = 1.0 - over_pct
             p_overs.append(over_pct)
             p_unders.append(under_pct)
-            mkt_diffs.append(sim_tot - t_val)
+            mkt_diffs.append(diff)
         else:
             p_overs.append(np.nan)
             p_unders.append(np.nan)
