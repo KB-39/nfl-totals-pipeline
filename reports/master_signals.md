@@ -1,6 +1,6 @@
 # 🏈 NFL Quant Dashboard (v5.0 + Kalshi & Polymarket) — Week 16
 
-**Updated:** `Sun, Dec 27, 2026 • 10:47 AM CST` • **ESPN:** `10/10 Lines` • **Kalshi:** `10/10` • **Polymarket:** `8/10`
+**Updated:** `Sun, Dec 27, 2026 • 12:09 PM CST` • **ESPN:** `10/10 Lines` • **Kalshi:** `10/10` • **Polymarket:** `8/10`
 
 ---
 
@@ -10,26 +10,26 @@
 | Kickoff | Matchup | Contract | Model % | Kalshi ¢ | Polymarket ¢ | Best Edge |
 |:-------:|---------|:--------:|:-------:|:--------:|:------------:|:---------:|
 | `Sun 3:05p` | **TEN @ LV** | 💎 **TEN YES** 🐶 | **66.0%** | `41¢` (+25.0%) | `41¢` (+25.0%) | **+25.0%** (Kalshi) |
-| `Sun 12:00p` | **CLE @ BAL** | 💎 **CLE YES** 🐶 | **50.6%** | `41¢` (+9.6%) | `40¢` (+10.6%) | **+10.6%** (Poly) |
-| `Sun 12:00p` | **TB @ ATL** | 💎 **ATL YES** 🐶 | **48.5%** | `38¢` (+10.5%) | `38¢` (+10.5%) | **+10.5%** (Kalshi) |
-| `Sun 12:00p` | **LAC @ MIA** | 💎 **MIA YES** 🐶 | **42.2%** | `34¢` (+8.2%) | `33¢` (+9.2%) | **+9.2%** (Poly) |
+| `Sun 12:00p` | **CAR @ PIT** | 💎 **PIT YES** 🐶 | **41.7%** | `22¢` (+19.7%) | `37¢` (+4.7%) | **+19.7%** (Kalshi) |
+| `Sun 12:00p` | **CLE @ BAL** | 💎 **CLE YES** 🐶 | **50.7%** | `34¢` (+16.7%) | `37¢` (+13.7%) | **+16.7%** (Kalshi) |
+| `Sun 12:00p` | **ARI @ NO** | 💎 **NO YES** | **83.4%** | `68¢` (+15.4%) | `70¢` (+13.4%) | **+15.4%** (Kalshi) |
+| `Sun 12:00p` | **LAC @ MIA** | 💎 **MIA YES** 🐶 | **42.2%** | `27¢` (+15.2%) | `35¢` (+7.2%) | **+15.2%** (Kalshi) |
+| `Sun 12:00p` | **TB @ ATL** | 💎 **ATL YES** 🐶 | **47.6%** | `33¢` (+14.6%) | `37¢` (+10.6%) | **+14.6%** (Kalshi) |
 | `Sun 7:20p` | **JAX @ DAL** | 💎 **DAL YES** 🐶 | **46.5%** | `38¢` (+8.5%) | — | **+8.5%** (Kalshi) |
-| `Sun 12:00p` | **ARI @ NO** | 💎 **NO YES** | **83.4%** | `76¢` (+7.4%) | `76¢` (+7.4%) | **+7.4%** (Kalshi) |
-| `Sun 12:00p` | **NE @ NYJ** | 🔥 **NYJ YES** | **61.9%** | `56¢` (+5.9%) | `56¢` (+5.9%) | **+5.9%** (Kalshi) |
-| `Sun 3:25p` | **SF @ KC** | 🔥 **KC YES** 🐶 | **47.4%** | `42¢` (+5.4%) | `42¢` (+5.4%) | **+5.4%** (Kalshi) |
-| `Sun 12:00p` | **CAR @ PIT** | 👉 **PIT YES** 🐶 | **41.7%** | `38¢` (+3.7%) | `38¢` (+3.7%) | **+3.7%** (Kalshi) |
+| `Sun 3:25p` | **SF @ KC** | 👉 **KC YES** 🐶 | **47.4%** | `43¢` (+4.4%) | `43¢` (+4.4%) | **+4.4%** (Kalshi) |
+| `Sun 12:00p` | **NE @ NYJ** | 👉 **NYJ YES** | **61.9%** | `60¢` (+1.9%) | `58¢` (+3.9%) | **+3.9%** (Poly) |
 
 ### 💎 Top Overall Discrepancies This Week
 | Market | Matchup | Pick | Market Price | Model Fair | Edge | Confidence |
 |:------:|---------|:----:|:------------:|:----------:|:----:|:----------:|
 | ML (PM) | **TEN @ LV** | **TEN YES** 🐶 | `41¢` (Kalshi) | `66.0%` | **+25.0% EV** | 66.0% Win |
+| ML (PM) | **CAR @ PIT** | **PIT YES** 🐶 | `22¢` (Kalshi) | `41.7%` | **+19.7% EV** | 41.7% Win |
+| ML (PM) | **CLE @ BAL** | **CLE YES** 🐶 | `34¢` (Kalshi) | `50.7%` | **+16.7% EV** | 50.7% Win |
+| ML (PM) | **ARI @ NO** | **NO YES** | `68¢` (Kalshi) | `83.4%` | **+15.4% EV** | 83.4% Win |
+| ML (PM) | **LAC @ MIA** | **MIA YES** 🐶 | `27¢` (Kalshi) | `42.2%` | **+15.2% EV** | 42.2% Win |
+| ML (PM) | **TB @ ATL** | **ATL YES** 🐶 | `33¢` (Kalshi) | `47.6%` | **+14.6% EV** | 47.6% Win |
 | SPREAD | **TEN @ LV** | **TEN +3.0** | `TEN +3.0` | `TEN -9.1` | **+12.1 pts** | 56.5% Cal. Cov |
-| ML (PM) | **CLE @ BAL** | **CLE YES** 🐶 | `40¢` (Poly) | `50.6%` | **+10.6% EV** | 50.6% Win |
-| ML (PM) | **TB @ ATL** | **ATL YES** 🐶 | `38¢` (Kalshi) | `48.5%` | **+10.5% EV** | 48.5% Win |
-| ML (PM) | **LAC @ MIA** | **MIA YES** 🐶 | `33¢` (Poly) | `42.2%` | **+9.2% EV** | 42.2% Win |
 | SPREAD | **ARI @ NO** | **NO -7.5** | `NO -7.5` | `NO -16.3` | **+8.8 pts** | 54.7% Cal. Cov |
-| ML (PM) | **JAX @ DAL** | **DAL YES** 🐶 | `38¢` (Kalshi) | `46.5%` | **+8.5% EV** | 46.5% Win |
-| ML (PM) | **ARI @ NO** | **NO YES** | `76¢` (Kalshi) | `83.4%` | **+7.4% EV** | 83.4% Win |
 
 ---
 
@@ -39,17 +39,17 @@
 | Kickoff | Matchup | Pick | Book | Model Fair | Edge | Cal. Cov % | Kalshi / Poly |
 |:-------:|---------|:----:|:----:|:----------:|:----:|:----------:|:-------------:|
 | `Sun 3:05p` | **TEN @ LV** | **TEN +3.0** | `TEN +3.0` | `TEN -9.1` | **+12.1 pts** | 56.5% | K: TEN +3.5 @56¢ / P: 36¢ |
-| `Sun 12:00p` | **ARI @ NO** | **NO -7.5** | `NO -7.5` | `NO -16.3` | **+8.8 pts** | 54.7% | K: NO -7.5 @49¢ / P: 92¢ |
-| `Sun 12:00p` | **CLE @ BAL** | **CLE +3.0** | `CLE +3.0` | `CLE -2.0` | **+5.0 pts** | 52.7% | K: CLE +3.5 @55¢ / P: 36¢ |
+| `Sun 12:00p` | **ARI @ NO** | **NO -7.5** | `NO -7.5` | `NO -16.3` | **+8.8 pts** | 54.7% | K: NO -7.5 @40¢ / P: 88¢ |
+| `Sun 12:00p` | **CLE @ BAL** | **CLE +3.0** | `CLE +3.0` | `CLE -2.0` | **+5.0 pts** | 52.7% | K: CLE +3.5 @47¢ / P: 31¢ |
 
 ### 🔢 Actionable Totals ($\ge 53\%$ Empirical OOF Calibrated)
 | Kickoff | Matchup | Pick | Book | Model Fair | Edge | Cal. Prob | PM / Weather |
 |:-------:|---------|:----:|:----:|:----------:|:----:|:---------:|:------------:|
+| `Sun 7:20p` | **JAX @ DAL** | **UNDER 56.5** | `56.5` | `49.6` | **+6.9 pts** | 67.1% | K:U56.5@52¢ 🌤️49°  *(was 54.5 📈)* |
 | `Sun 12:00p` | **ARI @ NO** | **UNDER 44.5** | `44.5` | `38.9` | **+5.6 pts** | 67.9% | K:U44.5@52¢ / P:U44.5@52¢ 🏟️  *(was 43.5 📈)* |
-| `Sun 7:20p` | **JAX @ DAL** | **UNDER 55.5** | `55.5` | `49.6` | **+5.9 pts** | 66.3% | K:U55.5@50¢ 🌤️50°  *(was 54.5 📈)* |
-| `Sun 12:00p` | **CAR @ PIT** | **OVER 42.5** | `42.5` | `49.1` | **+6.6 pts** | 62.0% | K:O42.5@52¢ / P:O42.5@50¢ 🌤️46°  *(was 43.5 📉)* |
-| `Sun 12:00p` | **CLE @ BAL** | **OVER 42.5** | `42.5` | `46.4` | **+3.9 pts** | 56.4% | K:O42.5@50¢ / P:O42.5@50¢ 🌤️43° |
-| `Sun 3:25p` | **SF @ KC** | **OVER 47.5** | `47.5` | `50.8` | **+3.3 pts** | 53.6% | K:O47.5@50¢ / P:O46.5@54¢ 🌤️45°  *(was 48.5 📉)* |
+| `Sun 12:00p` | **CAR @ PIT** | **OVER 42.5** | `42.5` | `49.1` | **+6.6 pts** | 62.0% | K:O42.5@59¢ / P:O42.5@50¢ 🌤️46°  *(was 43.5 📉)* |
+| `Sun 12:00p` | **CLE @ BAL** | **OVER 42.5** | `42.5` | `46.4` | **+3.9 pts** | 56.4% | K:O42.5@52¢ / P:O42.5@48¢ 🌤️43° |
+| `Sun 3:25p` | **SF @ KC** | **OVER 47.5** | `47.5` | `50.8` | **+3.3 pts** | 53.6% | K:O47.5@50¢ / P:O46.5@54¢ 🌤️46°  *(was 48.5 📉)* |
 
 ---
 
@@ -72,10 +72,10 @@
 | `Sun 12:00p` 🌤️43° | CLE (S.Sanders) @ BAL (J.Brissett) | CLE 23.3 - 23.1 BAL | 🐶 **CLE** (51%) | 💎 **CLE +3.0** | 🔥 **OVER 42.5** |
 | `Sun 12:00p` 🌤️79° | LAC (J.Herbert) @ MIA (K.McCord) | LAC 22.8 - 20.5 MIA | 👉 **LAC** (58%) | ⚪ PASS | ⚪ PASS |
 | `Sun 12:00p` 🌤️46° | NE (T.DeVito) @ NYJ (G.Smith) | NE 19.9 - 23.4 NYJ | 👉 **NYJ** (62%) | ⚪ PASS | ⚪ PASS |
-| `Sun 12:00p` 🌤️43° 🚨 | TB (B.Mayfield) @ ATL (D.Jones) | TB 20.5 - 20.1 ATL | 👉 **TB** (51%) | ⚪ PASS | ⚪ PASS |
-| `Sun 3:05p` 🏟️ | TEN (C.Ward) @ LV (F.Mendoza) | TEN 29.0 - 24.2 LV | 🐶 **TEN** (66%) | 💎 **TEN +3.0** | ⚪ PASS |
-| `Sun 3:25p` 🌤️45° | SF (B.Purdy) @ KC (P.Mahomes) | SF 25.8 - 25.0 KC | 👉 **SF** (53%) | ⚪ PASS | 👉 **OVER 47.5** |
-| `Sun 7:20p` 🌤️50° | JAX (T.Lawrence) @ DAL (D.Prescott) | JAX 25.3 - 24.3 DAL | 👉 **JAX** (54%) | ⚪ PASS | 💎 **UNDER 55.5** |
+| `Sun 12:00p` 🌤️43° 🚨 | TB (B.Mayfield) @ ATL (D.Jones) | TB 20.7 - 20.0 ATL | 👉 **TB** (52%) | ⚪ PASS | ⚪ PASS |
+| `Sun 3:05p` 🏟️ 🚨 | TEN (C.Ward) @ LV (F.Mendoza) | TEN 29.0 - 24.2 LV | 🐶 **TEN** (66%) | 💎 **TEN +3.0** | ⚪ PASS |
+| `Sun 3:25p` 🌤️46° | SF (B.Purdy) @ KC (P.Mahomes) | SF 25.8 - 25.0 KC | 👉 **SF** (53%) | ⚪ PASS | 👉 **OVER 47.5** |
+| `Sun 7:20p` 🌤️49° | JAX (T.Lawrence) @ DAL (D.Prescott) | JAX 25.3 - 24.3 DAL | 👉 **JAX** (54%) | ⚪ PASS | 💎 **UNDER 56.5** |
 | `Mon 7:15p` 🏟️ | NYG (J.McCarthy) @ DET (J.Goff) | NYG 21.9 - 28.7 DET | 💎 **DET** (72%) | ⚪ PASS | ⚪ PASS |
 
 ---
@@ -87,6 +87,7 @@
 - 🚨 **ARI @ NO:** Spread swung `4.0 pts` (currently `NO -7.5`)
 - 🚨 **CAR @ PIT:** Spread swung `4.5 pts` (currently `PIT +3.0`)
 - 🚨 **TB @ ATL:** Total swung `3.0 pts` (43.5 -> 40.5)
+- 🚨 **TEN @ LV:** Total swung `3.0 pts` (49.5 -> 52.5)
 
 ### ⚠️ QB Consensus vs. Schedule Alerts
 - **ARI:** Live consensus has `C.Beck`, schedule lists `Kedon Slovis`
@@ -105,7 +106,7 @@
 - 🏥 **MIA** *(vs LAC)*: `Jonah Savaiinaea(G), Chukwuebuka Godrick(T), Chris Johnson(CB), Julius Brents(CB)`
 - 🏥 **NYJ** *(vs NE)*: `Dylan Parham(OL)`
 - 🏥 **TB** *(at ATL)*: `Tristan Wirfs(T), Bucky Irving(RB), Vita Vea(NT)`
-- 🏥 **ATL** *(vs TB)*: `Drake London(WR), Bijan Robinson(RB)`
+- 🏥 **ATL** *(vs TB)*: `Drake London(WR), Bijan Robinson(RB), C.J. Henderson(CB)`
 - 🏥 **TEN** *(at LV)*: `Carnell Tate(WR), Joshua Williams(CB)`
 - 🏥 **LV** *(vs TEN)*: `Michael Mayer(TE), Jeremy Chinn(S)`
 - 🏥 **SF** *(at KC)*: `Dominick Puni(OL), Mike Evans(WR), Deommodore Lenoir(DB)`
