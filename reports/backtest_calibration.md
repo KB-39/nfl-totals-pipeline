@@ -1,27 +1,27 @@
 # 🔬 v5.1 Drive-Level Simulation & Calibration Audit (2022–2026)
 
-*Strictly causal out-of-sample drive-level simulations across **1317 completed NFL games**.*
+*Strictly causal out-of-sample drive-level simulations across **1326 completed NFL games**.*
 
 ---
 
 ## 1. 🏆 Moneyline Calibration & Prediction Market (+EV) Simulation
-*`win_probability` reliability (`Brier: 0.2236` • `LogLoss: 0.6368` • `ECE: 2.61%`).*
+*`win_probability` reliability (`Brier: 0.2245` • `LogLoss: 0.6386` • `ECE: 2.68%`).*
 
 ### Probability Reliability Curve
 | Model Win Prob Bin | Games | Expected Avg | Actual Win Rate | Calibration Diff |
 |:------------------:|:-----:|:------------:|:---------------:|:----------------:|
-| 50%–55% | 313 | 52.4% | **48.9%** (153–160) | -3.5% |
-| 55%–62% | 363 | 58.1% | **60.9%** (221–142) | +2.8% |
-| 62%–70% | 313 | 65.5% | **62.0%** (194–119) | -3.5% |
-| 70%+ | 323 | 77.3% | **78.0%** (252–71) | +0.7% |
+| 50%–55% | 333 | 52.4% | **51.7%** (172–161) | -0.7% |
+| 55%–62% | 365 | 58.3% | **61.9%** (226–139) | +3.6% |
+| 62%–70% | 310 | 65.6% | **61.0%** (189–121) | -4.6% |
+| 70%+ | 313 | 77.1% | **78.9%** (247–66) | +1.8% |
 
 ### Simulated Prediction Market ROI (Model Prob vs. Closing Market Implied ML)
 | Min EV Edge Filter | Trades | Avg Share Price | Actual Win % | Maker ROI (`0¢`) | Taker ROI (`+1.5¢`) |
 |:------------------:|:------:|:---------------:|:------------:|:----------------:|:-------------------:|
-| `>= +2%` EV | 1156 | 38.0¢ | 37.5% | `-0.79%` | `-4.56%` |
-| `>= +4%` EV | 989 | 36.8¢ | 36.5% | `-0.29%` | `-4.19%` |
-| `>= +6%` EV | 825 | 36.0¢ | 35.5% | `-0.57%` | `-4.55%` |
-| `>= +8%` EV | 659 | 35.6¢ | 35.7% | `+0.99%` | `-3.09%` |
+| `>= +2%` EV | 1171 | 37.6¢ | 36.7% | `-1.82%` | `-5.58%` |
+| `>= +4%` EV | 1006 | 36.2¢ | 35.3% | `-2.07%` | `-5.96%` |
+| `>= +6%` EV | 847 | 35.5¢ | 33.9% | `-3.98%` | `-7.87%` |
+| `>= +8%` EV | 700 | 34.8¢ | 33.6% | `-2.82%` | `-6.83%` |
 
 ---
 
@@ -30,21 +30,21 @@
 
 | Edge Bucket (`|equiv_diff|`) | ATS Record | Win % | `-110` Book ROI |
 |:-----------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **244–212** | 53.5% | `+2.2%` |
-| Moderate (2.0–3.4 pts) [FILTERED] | **149–135** | 52.5% | `+0.2%` |
-| Strong (3.5–4.9 pts) | **105–113** | 48.2% | `-8.0%` |
-| Extreme (5.0+ pts) | **174–149** | 53.9% | `+2.8%` |
-| **ALL ACTIONABLE (>= 3.5 pts)** | **279–262** | 51.6% | `-1.5%` |
+| Noise (< 2.0 pts) | **243–192** | 55.9% | `+6.6%` |
+| Moderate (2.0–3.4 pts) [FILTERED] | **149–158** | 48.5% | `-7.3%` |
+| Strong (3.5–4.9 pts) | **102–104** | 49.5% | `-5.5%` |
+| Extreme (5.0+ pts) | **180–161** | 52.8% | `+0.8%` |
+| **ALL ACTIONABLE (>= 3.5 pts)** | **282–265** | 51.6% | `-1.6%` |
 
 ---
 
 ## 3. 🔢 Totals Monte Carlo Drive-Level Audit (Closing Line Reference)
-*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = +0.0006` (`p = 0.9833`).*
+*Pace $	imes$ Drive Efficiency simulation vs. Market Closing Line: `r = -0.0005` (`p = 0.9846`).*
 
 | Edge Bucket (`|Sim_Total - Line|`) | O/U Record | Win % | `-110` Book ROI |
 |:-----------------------------------|:----------:|:-----:|:---------------:|
-| Noise (< 2.0 pts) | **243–256** | 48.7% | `-7.0%` |
-| Moderate (2.0–3.4 pts) | **167–178** | 48.4% | `-7.6%` |
-| Strong (3.5–4.9 pts) | **104–104** | 50.0% | `-4.5%` |
-| Extreme (5.0+ pts) | **126–131** | 49.0% | `-6.4%` |
-| **Simulated Discrepancies (>= 3.5 pts)** | **230–235** | 49.5% | `-5.6%` |
+| Noise (< 2.0 pts) | **244–259** | 48.5% | `-7.4%` |
+| Moderate (2.0–3.4 pts) | **167–179** | 48.3% | `-7.9%` |
+| Strong (3.5–4.9 pts) | **105–105** | 50.0% | `-4.5%` |
+| Extreme (5.0+ pts) | **127–132** | 49.0% | `-6.4%` |
+| **Simulated Discrepancies (>= 3.5 pts)** | **232–237** | 49.5% | `-5.6%` |
