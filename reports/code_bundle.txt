@@ -2482,8 +2482,8 @@ if __name__ == "__main__":
 
 | Signal Tier | Record | Win % |
 |-------------|:------:|:-----:|
-| **All Outright Winners** *(Margin MAE: 9.35)* | **60–30** | 66.7% |
-| 💎 **Heavy Favs (70%+ Win Prob)** | **18–7** | 72.0% |
+| **All Outright Winners** *(Margin MAE: 9.25)* | **61–30** | 67.0% |
+| 💎 **Heavy Favs (70%+ Win Prob)** | **19–7** | 73.1% |
 | 👑 **Solid Favs (62%–69% Win Prob)** | **17–5** | 77.3% |
 | 👉 **Mild Favs (50%–61% Win Prob)** | **19–9** | 67.9% |
 | 🐶 **Underdog Outright Flips** | **6–9** | 40.0% |
@@ -2491,7 +2491,7 @@ if __name__ == "__main__":
 | 💎 **Extreme Spreads ($\ge 5.0$ pts)** | **11–9** | 55.0% |
 | 🔥 **Strong Spreads (3.5–4.9 pts)** | **6–5** | 54.5% |
 | ⚪ **Moderate Spreads (2.0–3.4 pts) [Filtered]** | **3–14** | 17.6% |
-| **All Totals ($\ge 53\%$)** *(Total MAE: 11.63)* | **28–37** | 43.1% |
+| **All Totals ($\ge 53\%$)** *(Total MAE: 11.76)* | **28–37** | 43.1% |
 | 💎 **High-Conviction Totals ($\ge 58\%$)** | **14–18** | 43.8% |
 | 🔥 **Solid Totals (55%–57%)** | **4–7** | 36.4% |
 | 👉 **Moderate Totals (53%–54%)** | **10–12** | 45.5% |
@@ -2499,14 +2499,14 @@ if __name__ == "__main__":
 
 ### 📈 Opening Line & CLV Tracker *(Tuesday Openers vs. Sunday Close)*
 - **Opening Spreads ($\ge 3.5$ pts):** **4–6** (40.0%)
-- **Opening Totals ($\ge 53\%$):** **16–18** (47.1%)
-- **Closing Line Value (CLV):** `-0.08 pts` avg line move (13/44 beat closing line)
+- **Opening Totals ($\ge 53\%$):** **16–19** (45.7%)
+- **Closing Line Value (CLV):** `-0.06 pts` avg line move (14/45 beat closing line)
 
 ### 📅 Performance by Week
 
 | Week | Games | Outright Winners | Actionable Spreads (>=3.5) | Totals Calls |
 |:----:|:-----:|:----------------:|:---------------------------:|:------------:|
-| Week 16 | 15 | **10–5** (67%) | 3–1 | 5–6 |
+| Week 16 | 16 | **11–5** (69%) | 3–1 | 5–6 |
 | Week 15 | 16 | **8–7** (53%) | 1–4 | 4–5 |
 | Week 14 | 15 | **10–5** (67%) | 4–0 | 2–9 |
 | Week 13 | 14 | **10–4** (71%) | 2–3 | 6–7 |
@@ -2529,11 +2529,11 @@ if __name__ == "__main__":
 | Wk 16 | LAC @ MIA | LAC 22.8-20.5 MIA | **LAC 22-20 MIA** | ✅ LAC | ⚪ PASS | ⚪ PASS |
 | Wk 16 | LA @ SEA | LA 20.0-23.8 SEA | **LA 13-20 SEA** | ✅ SEA | ⚪ PASS | ❌ 💎O 38.5 |
 | Wk 16 | NE @ NYJ | NE 19.9-23.4 NYJ | **NE 0-34 NYJ** | ✅ NYJ | ⚪ PASS | ⚪ PASS |
+| Wk 16 | NYG @ DET | NYG 21.9-28.7 DET | **NYG 10-17 DET** | ✅ DET | ⚪ PASS | ⚪ PASS |
 | Wk 16 | SF @ KC | SF 25.7-25.0 KC | **SF 9-20 KC** | ❌ SF | ⚪ PASS | ❌ 👉O 47.5 |
 | Wk 16 | TB @ ATL | TB 20.5-20.1 ATL | **TB 26-9 ATL** | ✅ TB | ⚪ PASS | ⚪ PASS |
 | Wk 16 | TEN @ LV | TEN 28.9-24.4 LV | **TEN 10-16 LV** | ❌ 🐶TEN | ❌ 💎TEN +2.5 | ⚪ PASS |
 | Wk 16 | WAS @ MIN | WAS 18.5-23.2 MIN | **WAS 17-10 MIN** | ❌ MIN | ⚪ PASS | ✅ 👉U 42.5 |
-| Wk 15 | ATL @ WAS | ATL 18.3-24.2 WAS | **ATL 22-21 WAS** | ❌ WAS | ⚪ PASS | ✅ 👉U 43.5 |
 
 
 ==================== FILE: reports/model_evaluation.md ====================
