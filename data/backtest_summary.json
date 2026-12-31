@@ -1,1 +1,1 @@
-{"games": 1327, "years": "2022\u20132026", "ml_acc_pct": 62.2, "ml_ece_pct": 4.06, "ml_brier": 0.2243, "pm_4pct_roi": -1.59, "sp_35_pct": 51.2, "tot_r": 0.0002, "tot_p": 0.9956, "tot_35_pct": 49.5}
+{"games": 1327, "years": "2022\u20132026", "ml_acc_pct": 62.3, "ml_ece_pct": 4.15, "ml_brier": 0.2243, "pm_4pct_roi": -2.21, "sp_35_pct": 50.8, "tot_r": -0.0001, "tot_p": 0.9981, "tot_35_pct": 49.6}
